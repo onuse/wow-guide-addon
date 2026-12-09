@@ -277,6 +277,60 @@ def floors(polys, starts):
     return sorted((out[i] for i in range(len(floors_))), key=lambda ps: -med(ps))
 
 
+def stairs(fl, polys, join=40.0, seam=45.0):
+    """Where one floor's ground runs into another's: the stairs, ramps and
+    slopes between floors (Jonas, 2026-12-09: "a map icon for staircase down
+    and up - it's kind of hard to find how to reach the different floors").
+    Every polygon edge between two floors is a crossing point; points of the
+    same pair of floors within `join` yards are one crossing, and a crossing
+    longer than `seam` yards is dropped (a seam: Razorfen Kraul's flat
+    rectangle touched its neighbour along 300 yards). Returns
+    [(floor a, (x, y) on a, floor b, (x, y) on b, edges)], floors 0-based."""
+    floor_of = {p.idx: i for i, fp in enumerate(fl) for p in fp}
+    byidx = {p.idx: p for p in polys}
+    pts = defaultdict(list)                     # (a, b), a < b -> [(pa, pb)]
+    for p in polys:
+        fa = floor_of.get(p.idx)
+        if fa is None:
+            continue
+        for n in p.nb:
+            fb = floor_of.get(n)
+            # through lava, slime or water is no way between floors: those
+            # seams are where a pool's surface meets the ground around it
+            wet = navmesh.AREA_WATER | navmesh.AREA_MAGMA | navmesh.AREA_SLIME
+            if fb is not None and fa < fb and not (p.area & wet or byidx[n].area & wet):
+                pts[(fa, fb)].append((p, byidx[n]))
+    def cluster(lst, d):
+        mid = [((pa.cx + pb.cx) / 2, (pa.cy + pb.cy) / 2) for pa, pb in lst]
+        parent = list(range(len(lst)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for i in range(len(lst)):
+            for j in range(i + 1, len(lst)):
+                if math.dist(mid[i], mid[j]) < d:
+                    parent[find(j)] = find(i)
+        groups = defaultdict(list)
+        for i in range(len(lst)):
+            groups[find(i)].append(i)
+        return [([lst[i] for i in g], max((math.dist(mid[u], mid[v]) for u in g for v in g), default=0.0))
+                for g in groups.values()]
+
+    out = []
+    for (a, b), lst in sorted(pts.items()):
+        # first the seams, grouped tightly so a stair beside one stays apart
+        # (Zul'Farrak's), then what is left merged into crossings
+        ok = [e for g, span in cluster(lst, 30.0) if span <= seam for e in g]
+        for g, span in cluster(ok, join):
+            sa = (sum(pa.cx for pa, _ in g) / len(g), sum(pa.cy for pa, _ in g) / len(g))
+            sb = (sum(pb.cx for _, pb in g) / len(g), sum(pb.cy for _, pb in g) / len(g))
+            out.append((a, sa, b, sb, len(g), span))
+    return out
+
+
 # --- drawing -----------------------------------------------------------------
 
 PAPER = np.array([222, 205, 166], float)      # floor, high
@@ -605,6 +659,15 @@ def main():
         # One string, not a table of ~100,000 entries (7 MB in Wow.exe for
         # all the dungeons, mele 2026-11-22): "i,j=f,lo,hi;f,lo,hi|..."; the
         # addon unpacks only the dungeon you are in.
+        # stairs: { floor, x, y, to floor } - one entry on each side of a crossing
+        out.append("    stairs = {")
+        web["stairs"] = []
+        for fa, pa, fb, pb, n, span in stairs(fl, kept):
+            for f0, (x, y), f1 in ((fa, pa, fb), (fb, pb, fa)):
+                out.append(f"        {{ {f0 + 1}, {x:.1f}, {y:.1f}, {f1 + 1} }},")
+                web["stairs"].append(dict(floor=f0 + 1, x=round(x, 1), y=round(y, 1), to=f1 + 1))
+            print(f"  stairs: floor {fa + 1} <-> {fb + 1} at {pa[0]:.0f},{pa[1]:.0f} ({n} edges)", file=sys.stderr)
+        out.append("    },")
         out.append(f"    cell = {LOOK:.0f},")
         packed = "|".join(f"{i},{j}=" + ";".join(f"{f + 1},{lo:.0f},{hi:.0f}" for f, (lo, hi) in sorted(fs.items()))
                           for (i, j), fs in sorted(cells.items()))

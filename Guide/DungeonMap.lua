@@ -204,6 +204,35 @@ local function bossButton(i)
     return b
 end
 
+-- ways to the other floors (Jonas, 2026-12-09: "double arrow up for a way
+-- up and the opposite for the way down"); a click shows that floor
+local stairButtons = {}
+local refresh
+local function stairButton(i)
+    local b = stairButtons[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, overlay)
+    b:SetWidth(20); b:SetHeight(22)
+    b:SetFrameLevel(overlay:GetFrameLevel() + 9)
+    b.a1 = b:CreateTexture(nil, "ARTWORK")
+    b.a1:SetWidth(18); b.a1:SetHeight(14)
+    b.a1:SetPoint("TOP", b, "TOP", 0, 0)
+    b.a2 = b:CreateTexture(nil, "ARTWORK")
+    b.a2:SetWidth(18); b.a2:SetHeight(14)
+    b.a2:SetPoint("BOTTOM", b, "BOTTOM", 0, 0)
+    b:RegisterForClicks("LeftButtonUp")
+    tip(b, function(self)
+        return { self.up and "Way up" or "Way down", "|cff20ff20Click|r: show that floor" }
+    end)
+    b:SetScript("OnClick", function(self)
+        if self.to == myFloor then pinned, peek = false, nil
+        else pinned, peek = true, self.to end
+        if refresh then refresh() end
+    end)
+    stairButtons[i] = b
+    return b
+end
+
 local function classColor(c)
     local t = CLASS[c] and RAID_CLASS_COLORS and RAID_CLASS_COLORS[CLASS[c]]
     if t then return t.r, t.g, t.b end
@@ -399,7 +428,7 @@ local function showFloor(fi)
     end
 end
 
-local function refresh()
+function refresh()           -- the local declared above (stair clicks call it)
     local m = MAPS[curMap]
     if not m then return end
     local want = peek or myFloor
@@ -421,6 +450,20 @@ local function refresh()
         end
     end
     for i = nb + 1, #bossButtons do bossButtons[i]:Hide() end
+    -- stairs on the floor shown
+    local ns = 0
+    for _, st in ipairs(m.stairs or {}) do
+        if st[1] == want and m.floors[st[4]] then
+            ns = ns + 1
+            local b = stairButton(ns)
+            b.to, b.up = st[4], m.floors[st[4]].z > m.floors[want].z
+            local tex = b.up and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up"
+            b.a1:SetTexture(tex); b.a2:SetTexture(tex)
+            place(b, st[2], st[3])
+            b:Show()
+        end
+    end
+    for i = ns + 1, #stairButtons do stairButtons[i]:Hide() end
     -- group
     for i, p in ipairs(group) do
         local d = partyDot(i)
