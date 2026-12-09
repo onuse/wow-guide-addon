@@ -228,6 +228,10 @@ local function stairButton(i)
         if self.to == myFloor then pinned, peek = false, nil
         else pinned, peek = true, self.to end
         if refresh then refresh() end
+        -- the button under the cursor may now be the other floor's arrow
+        -- (mele, 0.8.4 test: the tip still said 'Way down' after the click)
+        local over = GetMouseFocus()
+        if over and over.to and over:IsShown() then over:GetScript("OnEnter")(over) end
     end)
     stairButtons[i] = b
     return b
