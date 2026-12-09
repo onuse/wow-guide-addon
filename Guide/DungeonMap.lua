@@ -17,7 +17,8 @@ On the map:
   - where the dungeon has floors on top of each other, a stack of slabs in
     the corner, each one the floor's own shape. Yours pulses. Hover a slab
     to look at that floor; click it to keep it; click yours to go back.
-    Group members on other floors show as dots on their slab.
+    Group members on other floors show as dots on their slab, and each
+    slab has its floor's boss numbers beside it.
 
 Wire format (prefix "Guide"), added to the ones in Guide.lua:
   from the server:
@@ -318,12 +319,25 @@ local function buildStack(m, wing)
         s:SetPoint("BOTTOMLEFT", stack, "BOTTOMLEFT", x0, y0)
         s:SetWidth(f.w * CW + h * SHEAR); s:SetHeight(h * RH)
         s.floor = fi
+        -- the floor's boss numbers beside it (Jonas, 2026-12-09: "some kind
+        -- of number indicator next to the floor levels"); text set in refresh
+        if not s.label then
+            s.label = s:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            s.label:SetJustifyH("RIGHT")
+        end
+        s.label:ClearAllPoints()
+        s.label:SetPoint("RIGHT", s, "LEFT", -4, 0)
         s:SetScript("OnEnter", function(self)
             if not pinned then peek = self.floor end
             local tt = TT()
             tt:SetOwner(self, "ANCHOR_LEFT")
             tt:SetText(self.floor == myFloor and "Your floor" or "Another floor")
             tt:AddLine(self.floor == myFloor and "You are here." or "|cff20ff20Click|r to keep it on the map.", 1, 1, 1)
+            for _, bo in ipairs(m.bosses) do
+                if bo[6] == self.floor then
+                    tt:AddLine(bo[1] .. ". " .. bo[2] .. (dead[bo[7]] and " |cff999999(defeated)|r" or ""), 1, 0.82, 0)
+                end
+            end
             tt:Show()
         end)
         s:SetScript("OnLeave", function()
@@ -427,6 +441,19 @@ local function refresh()
     end
     if stack:IsShown() then
         for fi, s in pairs(slabs) do
+            if s:IsShown() and s.label then
+                local nums = {}
+                for _, bo in ipairs(m.bosses) do
+                    if bo[6] == fi then
+                        table.insert(nums, { bo[1], dead[bo[7]] })
+                    end
+                end
+                table.sort(nums, function(a, b) return a[1] < b[1] end)
+                local txt = {}
+                for i, e in ipairs(nums) do txt[i] = (e[2] and "|cff808080" or "") .. e[1] .. (e[2] and "|r" or "") end
+                s.label:SetText(table.concat(txt, " "))
+                s.label:SetAlpha(fi == want and 1 or 0.55)
+            end
             if s:IsShown() then
                 local a = (fi == want) and 1 or 0.45
                 for r = 1, s.nr or 0 do
