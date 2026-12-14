@@ -36,7 +36,9 @@ Wire format (prefix "Guide", tab-separated):
                      of you. Empty = none.
   D <label>          arrived
   X <reason>         stopped
-  N <text>           a note for the panel
+  N <text>           a note for the panel (notes written while you were
+                     offline arrive at login, with when they were written)
+  B <id>:<item>:<count>;...  parcels waiting for you (at most 3); empty = none
   T <text>           test
   U <version> <note> a newer Guide is out: the panel and chat say so
   Q                  say hello again
@@ -48,6 +50,7 @@ Wire format (prefix "Guide", tab-separated):
                      Into the Breach): hide the XP bar and rested tick
 
 And back, to the server:
+  B <id>             take this parcel into your bags (the panel's buttons)
   W <zone> <x> <y> <label>   /way (zone empty = the one you are in)
   S                  /way reset, /guide stop
   F <text>           Point me to: up to three answers come back as F + L
@@ -78,7 +81,7 @@ And back, to the server:
 local PREFIX, TRUSTED = "Guide", "Claude"
 -- Here, not only in the .toc: the client reads a .toc once, at start, so after
 -- a /reload over new files GetAddOnMetadata would still give the old version.
-local VERSION = "0.8.4"
+local VERSION = "0.9.0"
 local STALE = 5          -- seconds without an A message before guidance lapses
 local MAX_NOTES = 100
 
@@ -344,6 +347,61 @@ notes:EnableMouseWheel(true)
 notes:SetScript("OnMouseWheel", function(self, delta)
     if delta > 0 then self:ScrollUp() else self:ScrollDown() end
 end)
+
+-- Parcels: items Claude left for you (B). They wait on the server, not in
+-- the mail; a click puts one straight into your bags (Jonas, 2026-12-14:
+-- "relying on mail is cumbersome"). The row shows only when there are some.
+local parcels = {}
+local parcelHead = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+parcelHead:SetPoint("TOPLEFT", guideSub, "BOTTOMLEFT", 0, -12)
+parcelHead:SetText("Parcels from Claude - click to take")
+local parcelButtons = {}
+for i = 1, 3 do
+    local b = CreateFrame("Button", nil, panel)
+    b:SetWidth(32); b:SetHeight(32)
+    b:SetPoint("TOPLEFT", parcelHead, "BOTTOMLEFT", (i - 1) * 40, -6)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetHyperlink("item:" .. self.entry)
+        GameTooltip:AddLine("|cff20ff20Click|r to take it into your bags.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self)
+        SendAddonMessage(PREFIX, "B\t" .. self.id, "WHISPER", UnitName("player"))
+    end)
+    b:Hide()
+    parcelButtons[i] = b
+end
+
+local function layoutParcels()
+    notesHead:ClearAllPoints()
+    if #parcels == 0 then
+        parcelHead:Hide()
+        for _, b in ipairs(parcelButtons) do b:Hide() end
+        notesHead:SetPoint("TOPLEFT", guideSub, "BOTTOMLEFT", 0, -12)
+        return
+    end
+    parcelHead:Show()
+    for i, b in ipairs(parcelButtons) do
+        local p = parcels[i]
+        if p then
+            b.id, b.entry = p.id, p.entry
+            b.icon:SetTexture(GetItemIcon(p.entry) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            b.count:SetText(p.count > 1 and p.count or "")
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    notesHead:SetPoint("TOPLEFT", parcelHead, "BOTTOMLEFT", 0, -46)
+end
+layoutParcels()
 
 -- "0.3.1" < "0.4.0"
 local function older(a, b)
@@ -720,6 +778,21 @@ handlers.N = function(f)
     table.insert(list, { stamp, text })
     while #list > MAX_NOTES do table.remove(list, 1) end
     addNote(text, stamp)
+end
+
+local parcelsTold = false
+handlers.B = function(f)
+    wipe(parcels)
+    for id, entry, count in string.gmatch(f[2] or "", "(%d+):(%d+):(%d+)") do
+        table.insert(parcels, { id = id, entry = tonumber(entry), count = tonumber(count) })
+    end
+    layoutParcels()
+    -- once a login; a parcel given while you play is announced by the server
+    if #parcels > 0 and not parcelsTold then
+        parcelsTold = true
+        say(string.format("Claude left you %s - open the Claude panel (/guide) and click to take %s.",
+            #parcels == 1 and "a parcel" or (#parcels .. " parcels"), #parcels == 1 and "it" or "them"))
+    end
 end
 
 handlers.T = function(f)
