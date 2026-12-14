@@ -774,6 +774,10 @@ handlers.N = function(f)
     local text = f[2] or ""
     if text == "" then return end
     local stamp = date("%d/%m %H:%M")
+    -- a note kept while you were offline comes as "(dd/mm HH:MM) text":
+    -- show when it was written, not when it arrived
+    local written, rest = string.match(text, "^%((%d%d/%d%d %d%d:%d%d)%) (.*)$")
+    if written then stamp, text = written, rest end
     local list = db().notes
     table.insert(list, { stamp, text })
     while #list > MAX_NOTES do table.remove(list, 1) end
