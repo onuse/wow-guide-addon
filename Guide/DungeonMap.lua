@@ -443,7 +443,10 @@ list:Hide()
 local listBack = list:CreateTexture(nil, "BACKGROUND")
 listBack:SetAllPoints()
 listBack:SetTexture(0, 0, 0, 0.6)
+-- set the level: Wow.exe gave these children one below the list's own, and the
+-- black plate was drawn over the text (mele, 2026-12-25)
 local listHead = CreateFrame("Button", nil, list)
+listHead:SetFrameLevel(list:GetFrameLevel() + 1)
 listHead:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -4)
 listHead:SetHeight(ROW)
 listHead.text = listHead:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -456,6 +459,7 @@ local function listRow(i)
     local b = listRows[i]
     if b then return b end
     b = CreateFrame("Button", nil, list)
+    b:SetFrameLevel(list:GetFrameLevel() + 1)
     b:SetHeight(ROW)
     b:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -6 - i * ROW)
     b.num = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
