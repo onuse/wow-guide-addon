@@ -534,6 +534,8 @@ local function drawList(m, wing, want)
             b.num:SetText(bo[1])
             b.text:SetText(bo[2])
             width = math.max(width, b.text:GetStringWidth())
+            -- the small map is drawn at 0.57: keep the line thicker than a pixel (mele)
+            b.strike:SetHeight(math.max(1.5, 1.6 / (overlay:GetEffectiveScale() or 1)))
             if dead[bo[7]] then b.strike:Show() else b.strike:Hide() end
             b:SetAlpha((bo[6] == want or hovered == bo[7]) and 1 or 0.6)
         end
