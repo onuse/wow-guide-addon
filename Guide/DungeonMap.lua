@@ -10,7 +10,8 @@ tools/make_dungeon_maps.py) and the server sends the positions.
 
 On the map:
   - you (the arrow, turning as you turn), your group (class colours), the
-    bosses (skulls, numbered in order; greyed once dead). Hover for names.
+    bosses (skulls, numbered in order; crossed over once dead - Jonas,
+    2026-12-25: "crossed over instead of faded"). Hover for names.
   - a list of the bosses, number and name (Jonas, 2026-12-25: "we number the
     bosses, but we nowhere say what those numbers mean"), in the corner with
     the least ground under it. Click a name: the arrow leads there. Click
@@ -197,6 +198,10 @@ local function bossButton(i)
     b.tex = b:CreateTexture(nil, "ARTWORK")
     b.tex:SetAllPoints()
     b.tex:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+    b.cross = b:CreateTexture(nil, "OVERLAY")
+    b.cross:SetPoint("TOPLEFT", b, "TOPLEFT", -3, 3)
+    b.cross:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 3, -3)
+    b.cross:SetTexture("Interface\\RaidFrame\\ReadyCheck-NotReady")
     b.num = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     b.num:SetPoint("TOP", b, "BOTTOM", 0, 1)
     b:RegisterForClicks("LeftButtonUp")
@@ -457,6 +462,11 @@ local function listRow(i)
     b.num:SetPoint("RIGHT", b, "LEFT", 16, 0)
     b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.text:SetPoint("LEFT", b, "LEFT", 22, 0)
+    b.strike = b:CreateTexture(nil, "OVERLAY")       -- through number and name
+    b.strike:SetTexture(0.9, 0.15, 0.1, 1)
+    b.strike:SetHeight(1.5)
+    b.strike:SetPoint("LEFT", b.num, "LEFT", -2, 0)
+    b.strike:SetPoint("RIGHT", b.text, "RIGHT", 2, 0)
     b:RegisterForClicks("LeftButtonUp")
     tip(b, function(self)
         local l = { self.order .. ". " .. self.name }
@@ -520,11 +530,7 @@ local function drawList(m, wing, want)
             b.num:SetText(bo[1])
             b.text:SetText(bo[2])
             width = math.max(width, b.text:GetStringWidth())
-            if dead[bo[7]] then
-                b.num:SetTextColor(0.5, 0.5, 0.5); b.text:SetTextColor(0.5, 0.5, 0.5)
-            else
-                b.num:SetTextColor(1, 0.82, 0); b.text:SetTextColor(1, 1, 1)
-            end
+            if dead[bo[7]] then b.strike:Show() else b.strike:Hide() end
             b:SetAlpha((bo[6] == want or hovered == bo[7]) and 1 or 0.6)
         end
     end
@@ -581,8 +587,7 @@ function refresh()           -- the local declared above (stair clicks call it)
             local b = bossButton(nb)
             b.order, b.name, b.x, b.y, b.z, b.guid = bo[1], bo[2], bo[3], bo[4], bo[5], bo[7]
             b.num:SetText(bo[1])
-            b.tex:SetDesaturated(dead[bo[7]] and true or false)
-            b:SetAlpha(dead[bo[7]] and hovered ~= bo[7] and 0.55 or 1)
+            if dead[bo[7]] then b.cross:Show() else b.cross:Hide() end
             local size = hovered == bo[7] and 32 or 22
             b:SetWidth(size); b:SetHeight(size)
             place(b, bo[3], bo[4])
