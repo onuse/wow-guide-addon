@@ -11,6 +11,10 @@ tools/make_dungeon_maps.py) and the server sends the positions.
 On the map:
   - you (the arrow, turning as you turn), your group (class colours), the
     bosses (skulls, numbered in order; greyed once dead). Hover for names.
+  - a list of the bosses, number and name (Jonas, 2026-12-25: "we number the
+    bosses, but we nowhere say what those numbers mean"), in the corner with
+    the least ground under it. Click a name: the arrow leads there. Click
+    the heading: fold the list away, or bring it back.
   - click anywhere on the ground: the arrow leads you there, through the
     corridors. Click a boss: the arrow leads to it. Right-click: the zone
     outside the dungeon; a button at the top brings the dungeon back.
@@ -177,6 +181,12 @@ playerTex:SetTexture("Interface\\Minimap\\MinimapArrow")
 player:Hide()
 
 local bossButtons, partyDots = {}, {}
+local hovered                -- spawn id of the boss under the cursor in the list
+
+local function guideToBoss(self)
+    send(string.format("V\t%d\t%.1f\t%.1f\t%.1f\t%s", curMap, self.x, self.y, self.z, self.name))
+    G.say("arrow set: " .. self.name .. ".")
+end
 
 local function bossButton(i)
     local b = bossButtons[i]
@@ -196,10 +206,7 @@ local function bossButton(i)
         table.insert(l, "|cff20ff20Click|r: guide me there")
         return l
     end)
-    b:SetScript("OnClick", function(self)
-        send(string.format("V\t%d\t%.1f\t%.1f\t%.1f\t%s", curMap, self.x, self.y, self.z, self.name))
-        G.say("arrow set: " .. self.name .. ".")
-    end)
+    b:SetScript("OnClick", guideToBoss)
     bossButtons[i] = b
     return b
 end
@@ -422,6 +429,133 @@ local function drawSlabDots(m)
     for i = n + 1, #slabDots do slabDots[i]:Hide() end
 end
 
+-- The boss list -----------------------------------------------------------
+
+local ROW = 15
+local list = CreateFrame("Frame", nil, overlay)
+list:SetFrameLevel(overlay:GetFrameLevel() + 22)
+list:Hide()
+local listBack = list:CreateTexture(nil, "BACKGROUND")
+listBack:SetAllPoints()
+listBack:SetTexture(0, 0, 0, 0.6)
+local listHead = CreateFrame("Button", nil, list)
+listHead:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -4)
+listHead:SetHeight(ROW)
+listHead.text = listHead:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+listHead.text:SetPoint("LEFT", listHead, "LEFT", 0, 0)
+local listRows = {}
+
+local function listFolded() return GuideDB and GuideDB.mapListFolded end
+
+local function listRow(i)
+    local b = listRows[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, list)
+    b:SetHeight(ROW)
+    b:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -6 - i * ROW)
+    b.num = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.num:SetPoint("RIGHT", b, "LEFT", 16, 0)
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.text:SetPoint("LEFT", b, "LEFT", 22, 0)
+    b:RegisterForClicks("LeftButtonUp")
+    tip(b, function(self)
+        local l = { self.order .. ". " .. self.name }
+        if dead[self.guid] then table.insert(l, "|cff999999defeated|r") end
+        if self.floor ~= (peek or myFloor) then table.insert(l, "|cff999999on another floor|r") end
+        table.insert(l, "|cff20ff20Click|r: guide me there")
+        return l
+    end)
+    b:HookScript("OnEnter", function(self) hovered = self.guid; refresh() end)
+    b:HookScript("OnLeave", function() hovered = nil; refresh() end)
+    b:SetScript("OnClick", guideToBoss)
+    listRows[i] = b
+    return b
+end
+
+-- the corner where the list hides the least ground, over all the wing's floors
+local function placeList(m, wing, w, h)
+    local W0, H0 = overlay:GetWidth(), overlay:GetHeight()
+    local corners = {
+        { "TOPLEFT", 10, -10, 10, 10 },
+        { "TOPRIGHT", -10, -10, W0 - 10 - w, 10 },
+        { "BOTTOMLEFT", 10, 26, 10, H0 - 26 - h },
+    }
+    if wingCount < 2 then table.insert(corners, { "BOTTOMRIGHT", -10, 10, W0 - 10 - w, H0 - 10 - h }) end
+    local best, least
+    for _, c in ipairs(corners) do
+        local x0, y0, hidden = c[4], c[5], 0
+        for _, f in ipairs(m.floors) do
+            if (f.wing or 1) == wing then
+                local rows = #f.shape / f.w
+                for row = math.floor(y0 / H0 * rows), math.min(rows - 1, math.floor((y0 + h) / H0 * rows)) do
+                    for col = math.floor(x0 / W0 * f.w), math.min(f.w - 1, math.floor((x0 + w) / W0 * f.w)) do
+                        if string.byte(f.shape, row * f.w + col + 1) == 49 then hidden = hidden + 1 end
+                    end
+                end
+            end
+        end
+        for _, bo in ipairs(m.bosses) do
+            local f = m.floors[bo[6]]
+            if (f.wing or 1) == wing then
+                local px = (f.left - bo[4]) / (f.left - f.right) * W0
+                local py = (f.top - bo[3]) / (f.top - f.bottom) * H0
+                if px > x0 - 12 and px < x0 + w + 12 and py > y0 - 24 and py < y0 + h + 12 then hidden = hidden + 20 end
+            end
+        end
+        if not least or hidden < least then best, least = c, hidden end
+    end
+    list:ClearAllPoints()
+    list:SetPoint(best[1], overlay, best[1], best[2], best[3])
+    list.corner, list.hidden = best[1], least
+end
+
+local listKey                -- what the list was last laid out for
+local function drawList(m, wing, want)
+    local n, width = 0, 0
+    for _, bo in ipairs(m.bosses) do
+        if (m.floors[bo[6]].wing or 1) == wing then
+            n = n + 1
+            local b = listRow(n)
+            b.order, b.name, b.x, b.y, b.z, b.floor, b.guid = bo[1], bo[2], bo[3], bo[4], bo[5], bo[6], bo[7]
+            b.num:SetText(bo[1])
+            b.text:SetText(bo[2])
+            width = math.max(width, b.text:GetStringWidth())
+            if dead[bo[7]] then
+                b.num:SetTextColor(0.5, 0.5, 0.5); b.text:SetTextColor(0.5, 0.5, 0.5)
+            else
+                b.num:SetTextColor(1, 0.82, 0); b.text:SetTextColor(1, 1, 1)
+            end
+            b:SetAlpha((bo[6] == want or hovered == bo[7]) and 1 or 0.6)
+        end
+    end
+    if n == 0 then list:Hide(); return end
+    local folded = listFolded()
+    for i, b in ipairs(listRows) do
+        b:SetWidth(width + 24)
+        if i <= n and not folded then b:Show() else b:Hide() end
+    end
+    local key = table.concat({ curMap, wing, width, folded and 1 or 0, overlay:GetWidth() }, ":")
+    if key ~= listKey then
+        listKey = key
+        listHead.text:SetText(folded and "Bosses  +" or "Bosses  -")
+        listHead:SetWidth(listHead.text:GetStringWidth() + 6)
+        local full = 12 + (n + 1) * ROW
+        placeList(m, wing, width + 36, full)        -- folded, it stays in the same corner
+        list:SetWidth(folded and listHead.text:GetStringWidth() + 14 or width + 36)
+        list:SetHeight(folded and ROW + 8 or full)
+    end
+    list:Show()
+end
+
+tip(listHead, function()
+    return { "Bosses", "|cff20ff20Click|r: " .. (listFolded() and "show the list" or "fold the list away") }
+end)
+listHead:SetScript("OnClick", function(self)
+    if GuideDB then GuideDB.mapListFolded = not GuideDB.mapListFolded or nil end
+    refresh()
+    self:GetScript("OnEnter")(self)
+end)
+
 -- Drawing -----------------------------------------------------------------
 
 local function showFloor(fi)
@@ -448,12 +582,15 @@ function refresh()           -- the local declared above (stair clicks call it)
             b.order, b.name, b.x, b.y, b.z, b.guid = bo[1], bo[2], bo[3], bo[4], bo[5], bo[7]
             b.num:SetText(bo[1])
             b.tex:SetDesaturated(dead[bo[7]] and true or false)
-            b:SetAlpha(dead[bo[7]] and 0.55 or 1)
+            b:SetAlpha(dead[bo[7]] and hovered ~= bo[7] and 0.55 or 1)
+            local size = hovered == bo[7] and 32 or 22
+            b:SetWidth(size); b:SetHeight(size)
             place(b, bo[3], bo[4])
             b:Show()
         end
     end
     for i = nb + 1, #bossButtons do bossButtons[i]:Hide() end
+    drawList(m, wing, want)
     -- stairs on the floor shown
     local ns = 0
     for _, st in ipairs(m.stairs or {}) do
@@ -626,7 +763,7 @@ overlay:SetScript("OnShow", function()
 end)
 overlay:SetScript("OnHide", function()
     send("I\t0")
-    peek, pinned = nil, false
+    peek, pinned, hovered = nil, false, nil
 end)
 
 WorldMapFrame:HookScript("OnShow", function()
