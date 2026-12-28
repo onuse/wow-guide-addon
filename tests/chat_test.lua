@@ -1,0 +1,121 @@
+-- Chat.lua's logic outside the game: lua5.1 tests/chat_test.lua (from the repo's root).
+-- Every widget is a stub that remembers its text; layout is not tested here.
+local frames, clock, now = {}, 1000, 1798500000
+local function widget(kind, name, parent)
+    local w = { kind = kind, scripts = {}, shown = true, w = 400, h = 300, txt = "" }
+    if name then _G[name] = w end
+    return setmetatable(w, { __index = function(_, k)
+        if k == "SetScript" then return function(s, e, f) s.scripts[e] = f end end
+        if k == "Show" then return function(s) local was = s.shown; s.shown = true; if not was and s.scripts.OnShow then s.scripts.OnShow(s) end end end
+        if k == "Hide" then return function(s) local was = s.shown; s.shown = false; if was and s.scripts.OnHide then s.scripts.OnHide(s) end end end
+        if k == "IsShown" then return function(s) return s.shown end end
+        if k == "SetText" then return function(s, t) s.txt = tostring(t or ""); if s.scripts.OnTextChanged then s.scripts.OnTextChanged(s) end end end
+        if k == "GetText" then return function(s) return s.txt end end
+        if k == "GetStringWidth" then return function(s) return #s.txt * 7 end end
+        if k == "GetStringHeight" or k == "GetHeight" then return function(s) return s.kind == "font" and 14 or s.h end end
+        if k == "GetWidth" then return function(s) return s.w end end
+        if k == "GetFrameLevel" then return function() return 1 end end
+        if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
+        if k == "CreateTexture" then return function() return widget("tex") end end
+        if k == "CreateFontString" then return function() local f = widget("font"); table.insert(frames, f); return f end end
+        if type(k) == "string" and k:match("^[A-Z]") then return function() end end
+    end })
+end
+CreateFrame = function(kind, name) local f = widget(kind, name); table.insert(frames, f); return f end
+UIParent, GuideMinimapButton = widget("Frame"), widget("Button")
+UISpecialFrames, StaticPopupDialogs, RAID_CLASS_COLORS, ITEM_QUALITY_COLORS = {}, {}, { ROGUE = { r = 1, g = 1, b = 0 } }, {}
+STANDARD_TEXT_FONT, CLOSE, CANCEL, YES, NO = "f", "Close", "Cancel", "Yes", "No"
+ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+tinsert, wipe = table.insert, function(t) for k in pairs(t) do t[k] = nil end return t end
+date, time = os.date, function(t) return t and os.time(t) or now end
+local me, filters, sent = "Celebren", {}, {}
+UnitName, GetRealmName = function() return me end, function() return "R" end
+GetGuildInfo, IsInGuild, GuildRoster = function() return "Tomtar & Troll" end, function() return true end, function() end
+GetNumGuildMembers = function() return 2 end
+GetGuildRosterInfo = function(i)
+    if i == 1 then return "Tigge", "", 1, 60, "Druid", "", "", "", 1, "", "ROGUE" end
+    return "Celebren", "", 1, 60, "Rogue", "", "", "", 1, "", "ROGUE"
+end
+GetTime, GetPlayerFacing, GetItemIcon, GetItemInfo = function() return clock end, function() return 0 end, function() return "i" end, function() return "Tuber", nil, 1 end
+hooksecurefunc, ChatFrame_AddMessageEventFilter = function() end, function(e, f) filters[e] = f end
+GameTooltip = widget("tip"); EasyMenu = function() end; SetItemRef = function() end; SendAddonMessage = function() end
+local events
+SendChatMessage = function(t, kind, _, to) table.insert(sent, { t, kind, to }) end
+GuideDB = { notes = { { "26/12 10:00", "An old note" } } }
+GuideCore = { handlers = {}, db = function() return GuideDB end, state = {}, guiding = function() return false end,
+    guideDetail = function() return "" end, parcels = {}, updateText = function() end, rotate = function() end, tint = function() end,
+    PREFIX = "Guide", CLAUDE = "Claude", VERSION = "t", stop = function() end }
+dofile("Guide/Chat.lua")
+local G = GuideCore
+for _, f in ipairs(frames) do if f.scripts.OnEvent then events = f.scripts.OnEvent end end
+local function tick() for _, f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end end end
+local function visible(s) for _, f in ipairs(frames) do if f.shown and f.txt:find(s, 1, true) then return true end end end
+local n = 0
+local function ok(cond, what) n = n + 1; if not cond then error("FAILED: " .. what, 2) end end
+local function thread(kind, name) for _, t in ipairs(GuideDB.chat.threads) do if t.kind == kind and (not name or t.names[1] == name) then return t end end end
+
+GuidePanel:Hide()
+events(nil, "PLAYER_LOGIN"); tick()
+local claude = thread("claude")
+ok(claude.items[1].text == "An old note", "old notes move in")
+G.toggle(); tick()
+ok(visible("An old note"), "the note is drawn")
+
+-- Claude's pieces become one message; the signature and the machine's ack go
+events(nil, "CHAT_MSG_WHISPER_INFORM", "Where?", "Claude")
+events(nil, "CHAT_MSG_WHISPER", "Got it - reading now.", "Claude"); tick()
+ok(#claude.items == 2 and visible("Claude is reading"), "reading line")
+events(nil, "CHAT_MSG_WHISPER", "One", "Claude"); clock = clock + 1
+events(nil, "CHAT_MSG_WHISPER", "two. /Claude", "Claude"); clock = clock + 1
+events(nil, "CHAT_MSG_WHISPER", "Another. /Claude", "Claude"); tick()
+ok(claude.items[3].text == "One two." and claude.items[4].text == "Another.", "pieces joined, answers kept apart")
+ok(not visible("Claude is reading"), "reading line gone")
+events(nil, "CHAT_MSG_WHISPER", "Long one.", "Claude")
+events(nil, "CHAT_MSG_WHISPER", "/Claude", "Claude")
+ok(#claude.items == 5 and claude.items[5].text == "Long one.", "a signature alone adds nothing")
+
+-- people: two characters, one conversation, also after separate whispers
+events(nil, "CHAT_MSG_WHISPER", "hej", "Sigrid"); events(nil, "CHAT_MSG_WHISPER", "hej2", "Tigge")
+G.handlers.E({ "E", "me", "Celebren,Norim" }); G.handlers.E({ "E", "other", "Tigge,Sigrid" }); G.handlers.E({ "E", "other", "Wera" })
+local p = thread("person", "Tigge")
+ok(#p.items == 2 and p.unread == 2 and not thread("person", "Sigrid"), "Sigrid and Tigge joined")
+ok(thread("person", "Wera"), "a tab for everyone in the guild")
+tick()
+
+-- guild: live, missed, no doubles, own alt is me
+events(nil, "CHAT_MSG_GUILD", "hello", "Tigge")
+G.handlers.O({ "O", tostring(now + 5), "Tigge", "0", "hello" })
+G.handlers.O({ "O", tostring(now - 500), "Wera", "1", "first " }); G.handlers.O({ "O", tostring(now - 500), "Wera", "0", "half" })
+local g = thread("guild")
+ok(#g.items == 2 and g.items[1].text == "first half" and g.items[2].text == "hello", "missed lines, in order, once")
+events(nil, "CHAT_MSG_GUILD", "mine", "Norim")
+ok(g.unread == 2, "own characters' lines are not unread")
+events(nil, "CHAT_MSG_GUILD_ACHIEVEMENT", "%s has earned it", "Wera")
+ok(g.items[4].text == "Wera has earned it", "achievement line")
+
+-- writing
+local link = "|cffffffff|Hitem:11951:0:0:0:0:0:0:0:60|h[Whipper Root Tuber]|h|r"
+local long = string.rep("abc ", 58) .. link .. string.rep(" å", 200)
+local parts = G.pieces(long)
+ok(table.concat(parts, " ") == long, "nothing lost when cut")
+for _, x in ipairs(parts) do ok(#x <= 250, "piece fits"); ok(not x:find("|H") or x:find(link, 1, true), "link whole") end
+for _, x in ipairs(G.pieces(string.rep("å", 300))) do ok(#x <= 250 and #x % 2 == 0, "letters whole") end
+GuideChatEdit:SetText("  hi there "); GuideChatEdit.scripts.OnEnterPressed(GuideChatEdit)
+ok(sent[1][1] == "hi there" and sent[1][2] == "WHISPER" and sent[1][3] == "Claude", "sent to Claude")
+events(nil, "CHAT_MSG_SYSTEM", "No player named 'Claude' is currently playing."); tick()
+ok(claude.items[#claude.items].fail and visible("Not delivered"), "undelivered is shown")
+ok(filters.CHAT_MSG_WHISPER(nil, "e", "x", "Claude") == false, "normal chat keeps Claude")
+GuideDB.chat.quiet = true
+ok(filters.CHAT_MSG_WHISPER(nil, "e", "x", "Claude") and not filters.CHAT_MSG_WHISPER(nil, "e", "x", "Tigge"), "quiet hides Claude only")
+
+-- the parcel, then another character
+G.parcels[1] = { id = "7", entry = 11951, count = 5 }; G.parcelsChanged(); tick()
+ok(visible("5 pieces, waiting for you"), "parcel card")
+for _, f in ipairs(frames) do if f.id == "7" then f.take.scripts.OnClick(f.take) end end
+G.parcels[1] = nil; G.parcelsChanged(); tick()
+ok(visible("You took Tuber"), "taking it leaves a line")
+me = "Norim"; events(nil, "PLAYER_LOGIN"); events(nil, "CHAT_MSG_WHISPER", "Hi Norim. /Claude", "Claude"); tick()
+ok(visible("as Norim") and visible("One two."), "one conversation across characters")
+for i = 1, 500 do events(nil, "CHAT_MSG_GUILD", "l" .. i, "Tigge") end; tick()
+ok(#g.items == 400, "a conversation keeps 400 lines")
+print(n .. " checks passed")

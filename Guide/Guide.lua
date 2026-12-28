@@ -14,11 +14,11 @@ a cyan arrow - so it is never mistaken for a straight line.
 Three places show it:
   - the big arrow, near the top of the screen (drag it; /guide lock)
   - the minimap button, whose icon IS a little arrow while you are being
-    guided - a compass on the minimap's edge. Left-click: the Claude panel.
-    Right-click: options menu (big arrow, lock, reset, clear notes). Drag it round
+    guided - a compass on the minimap's edge. Left-click: the chat window.
+    Right-click: options menu (big arrow, lock, reset). Drag it round
     the minimap.
-  - the Claude panel: where you are headed, and a log of what Claude has told
-    you, kept between sessions so directions do not scroll out of chat.
+  - the chat window (Chat.lua): Claude, the guild and each guild member, a tab
+    each, with the guidance as a bar on Claude's tab.
 
 Only messages FROM the character Claude are read. The server fills in the
 sender of a whisper, so nobody else can steer this.
@@ -36,11 +36,13 @@ Wire format (prefix "Guide", tab-separated):
                      of you. Empty = none.
   D <label>          arrived
   X <reason>         stopped
-  N <text>           a note for the panel (notes written while you were
+  N <text>           a note for the chat window (notes written while you were
                      offline arrive at login, with when they were written)
   B <id>:<item>:<count>;...  parcels waiting for you (at most 3); empty = none
   T <text>           test
-  U <version> <note> a newer Guide is out: the panel and chat say so
+  E <me|other> <name>,...   one person's guild characters (Chat.lua)
+  O <unix> <name> <0|1> <text>   a guild line you missed (Chat.lua); 1 = goes on
+  U <version> <note> a newer Guide is out: the chat window and chat say so
   Q                  say hello again
   M <text>           a one-off line for chat (a /way the server could not place)
   F <query>          Point me to: the answers to this search follow
@@ -50,7 +52,7 @@ Wire format (prefix "Guide", tab-separated):
                      Into the Breach): hide the XP bar and rested tick
 
 And back, to the server:
-  B <id>             take this parcel into your bags (the panel's buttons)
+  B <id>             take this parcel into your bags (the chat window's Take buttons)
   W <zone> <x> <y> <label>   /way (zone empty = the one you are in)
   S                  /way reset, /guide stop
   F <text>           Point me to: up to three answers come back as F + L
@@ -65,7 +67,7 @@ And back, to the server:
 /way [zone] x y [label]   guide me to a map spot (TomTom's format; /gway
                           if TomTom is installed and keeps /way)
 /way reset                stop
-/guide          the Claude panel
+/guide          the chat window
 /guide arrow    big arrow on/off
 /guide lock     lock or unlock the big arrow's position
 /guide log      print the last raw messages (testing)
@@ -81,9 +83,8 @@ And back, to the server:
 local PREFIX, TRUSTED = "Guide", "Claude"
 -- Here, not only in the .toc: the client reads a .toc once, at start, so after
 -- a /reload over new files GetAddOnMetadata would still give the old version.
-local VERSION = "0.9.1"
+local VERSION = "0.10.0"
 local STALE = 5          -- seconds without an A message before guidance lapses
-local MAX_NOTES = 100
 
 GuideDB = GuideDB or {}
 
@@ -155,7 +156,7 @@ local function sendUnits()
     local yards = GuideDB and GuideDB.meters == false
     SendAddonMessage(PREFIX, "N\t" .. (yards and "yd" or "m"), "WHISPER", UnitName("player"))
 end
-local refreshPanel      -- defined with the panel below
+local refreshPanel      -- draws the chat window (Chat.lua)
 local dots, dotPool = {}, {}   -- minimap dots: {north, west} yards from you
 local clearDots         -- defined with the dots below
 local coordText         -- defined with the coordinate box below
@@ -254,7 +255,7 @@ button:SetScript("OnEnter", function(self)
         GameTooltip:AddLine(string.format("%s - %s", state.label ~= "" and state.label or "guiding", distText(state.yards)), 1, 1, 1)
     end
     GameTooltip:AddDoubleLine(GetZoneText(), coordText() or "no map here", 0.8, 0.8, 0.8, 1, 1, 1)
-    GameTooltip:AddLine("|cff20ff20Left-Click|r to open the Claude panel.", 1, 1, 1)
+    GameTooltip:AddLine("|cff20ff20Left-Click|r to open the chat window.", 1, 1, 1)
     GameTooltip:AddLine("|cff20ff20Right-Click|r to open the menu.", 1, 1, 1)
     GameTooltip:AddLine("|cff20ff20Drag|r to move the button.", 1, 1, 1)
     GameTooltip:Show()
@@ -283,125 +284,9 @@ ticker:SetScript("OnUpdate", function()
     rotate(buttonIcon, rel); tint(buttonIcon, state.mode, off)
 end)
 
--- The Claude panel --------------------------------------------------------------
+-- The chat window lives in Chat.lua; it reads `state` through GuideCore ----------
 
-local panel = CreateFrame("Frame", "GuidePanel", UIParent)
-panel:SetWidth(340); panel:SetHeight(300)
-panel:SetPoint("RIGHT", UIParent, "RIGHT", -60, 40)
--- A plain dark fill under the dialog border: the stock dialog background is
--- see-through enough that small text was hard to read over bright Booty Bay
--- wood (mele's test, 2026-10-10).
-panel:SetBackdrop({
-    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-    tile = true, tileSize = 16, edgeSize = 32,
-    insets = { left = 11, right = 12, top = 12, bottom = 11 },
-})
-panel:SetBackdropColor(0.05, 0.05, 0.07, 0.9)
-panel:SetMovable(true); panel:EnableMouse(true); panel:RegisterForDrag("LeftButton")
-panel:SetScript("OnDragStart", panel.StartMoving)
-panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
-panel:SetFrameStrata("MEDIUM")
-panel:Hide()
-tinsert(UISpecialFrames, "GuidePanel")          -- Escape closes it
-
-local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-title:SetPoint("TOP", 0, -18)
-title:SetText("Claude")
-
-local versionText = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-versionText:SetPoint("BOTTOMRIGHT", -16, 14)
-versionText:SetText("Guide " .. VERSION)
-
-local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
-close:SetPoint("TOPRIGHT", -6, -6)
-
-local updateLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-updateLine:SetPoint("BOTTOMLEFT", 22, 16)     -- under the notes; wraps upwards
-updateLine:SetWidth(232); updateLine:SetJustifyH("LEFT")   -- leaves room for the version, bottom right
-updateLine:SetTextColor(1, 0.5, 0.25)
-
-local guideHead = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-guideHead:SetPoint("TOPLEFT", 22, -46)
-guideHead:SetText("Guidance")
-local guideLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-guideLine:SetPoint("TOPLEFT", guideHead, "BOTTOMLEFT", 0, -4)
-guideLine:SetWidth(296); guideLine:SetJustifyH("LEFT")
-local guideSub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-guideSub:SetPoint("TOPLEFT", guideLine, "BOTTOMLEFT", 0, -2)
-guideSub:SetWidth(296); guideSub:SetJustifyH("LEFT")
-
-local notesHead = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-notesHead:SetPoint("TOPLEFT", guideSub, "BOTTOMLEFT", 0, -12)   -- follows the guidance text down when it wraps
-notesHead:SetText("From Claude")
-
-local notes = CreateFrame("ScrollingMessageFrame", nil, panel)
-notes:SetPoint("TOPLEFT", notesHead, "BOTTOMLEFT", 0, -6)
-notes:SetPoint("BOTTOMRIGHT", -22, 44)
-notes:SetFontObject(GameFontHighlightSmall)
-notes:SetJustifyH("LEFT")
-notes:SetFading(false)
-notes:SetMaxLines(MAX_NOTES)
-notes:SetInsertMode("TOP")     -- newest first, from the top: a short log does not sit in an empty well
-notes:EnableMouseWheel(true)
-notes:SetScript("OnMouseWheel", function(self, delta)
-    if delta > 0 then self:ScrollUp() else self:ScrollDown() end
-end)
-
--- Parcels: items Claude left for you (B). They wait on the server, not in
--- the mail; a click puts one straight into your bags (Jonas, 2026-12-14:
--- "relying on mail is cumbersome"). The row shows only when there are some.
-local parcels = {}
-local parcelHead = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-parcelHead:SetPoint("TOPLEFT", guideSub, "BOTTOMLEFT", 0, -12)
-parcelHead:SetText("Parcels from Claude - click to take")
-local parcelButtons = {}
-for i = 1, 3 do
-    local b = CreateFrame("Button", nil, panel)
-    b:SetWidth(32); b:SetHeight(32)
-    b:SetPoint("TOPLEFT", parcelHead, "BOTTOMLEFT", (i - 1) * 40, -6)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAllPoints()
-    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    b.count:SetPoint("BOTTOMRIGHT", -2, 2)
-    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetHyperlink("item:" .. self.entry)
-        GameTooltip:AddLine("|cff20ff20Click|r to take it into your bags.", 1, 1, 1)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    b:SetScript("OnClick", function(self)
-        SendAddonMessage(PREFIX, "B\t" .. self.id, "WHISPER", UnitName("player"))
-    end)
-    b:Hide()
-    parcelButtons[i] = b
-end
-
-local function layoutParcels()
-    notesHead:ClearAllPoints()
-    if #parcels == 0 then
-        parcelHead:Hide()
-        for _, b in ipairs(parcelButtons) do b:Hide() end
-        notesHead:SetPoint("TOPLEFT", guideSub, "BOTTOMLEFT", 0, -12)
-        return
-    end
-    parcelHead:Show()
-    for i, b in ipairs(parcelButtons) do
-        local p = parcels[i]
-        if p then
-            b.id, b.entry = p.id, p.entry
-            b.icon:SetTexture(GetItemIcon(p.entry) or "Interface\\Icons\\INV_Misc_QuestionMark")
-            b.count:SetText(p.count > 1 and p.count or "")
-            b:Show()
-        else
-            b:Hide()
-        end
-    end
-    notesHead:SetPoint("TOPLEFT", parcelHead, "BOTTOMLEFT", 0, -46)
-end
-layoutParcels()
+local parcels = {}      -- { id, entry, count }: items Claude left for you (B)
 
 -- "0.3.1" < "0.4.0"
 local function older(a, b)
@@ -428,37 +313,24 @@ local function updateText()
 end
 
 refreshPanel = function()
-    updateLine:SetText(updateText() or "")
-    if guiding() then
-        local where = state.label ~= "" and state.label or "a spot"
-        -- a label that is already an instruction ("Fly from ...") gets no "To"
-        local fmt = string.find(where, "^Fly ") and "%s: %s%s" or "To %s: %s%s"
-        guideLine:SetText(string.format(fmt, where, distText(state.yards),
-            state.mode == "route" and " by the way through" or ""))
-        guideSub:SetText(state.mode == "flight" and "In flight - Guide picks up again when you land."
-            or state.mode == "route"
-            and (state.leg > 0 and string.format("Following the corridors - next turn in %s.", distText(state.leg))
-                 or "Following the corridors - straight on to the end.")
-            or state.mode == "lost" and "No way through found - this is the straight line."
-            or "Compass: straight at the target.")
-        if #dots > 0 then
-            guideSub:SetText(guideSub:GetText() .. string.format(" %d more on the minimap (stars).", #dots))
-        end
-    else
-        guideLine:SetText("Not guiding right now.")
-        guideSub:SetText("Whisper Claude \"guide me to ...\" and an arrow appears.")
+    if GuideCore and GuideCore.refresh then GuideCore.refresh() end
+end
+
+-- the guidance bar's second line
+local function guideDetail()
+    local text = distText(state.yards)
+    if state.mode == "flight" then return "In flight - picks up again when you land" end
+    if state.mode == "route" then
+        text = text .. " by the way through"
+        if state.leg > 0 then text = text .. ", next turn in " .. distText(state.leg) end
+    elseif state.mode == "lost" then
+        text = text .. ", no way through found - this is the straight line"
     end
+    if #dots > 0 then text = text .. string.format(", %d more on the minimap", #dots) end
+    return text
 end
 
-local function addNote(text, stamp)
-    notes:AddMessage("|cff888888" .. stamp .. "|r " .. text)
-end
-
-panel:SetScript("OnShow", refreshPanel)
-
-local function togglePanel()
-    if panel:IsShown() then panel:Hide() else panel:Show() end
-end
+local function togglePanel() GuideCore.toggle() end
 
 local function setBigArrow(on)
     db().bigArrow = on
@@ -470,16 +342,6 @@ end
 -- bare toggle (Jonas, 2026-10-11: "more extendable, and easier to click on a
 -- labeled option"). Same menu frame the game uses for unit portraits.
 local menuFrame = CreateFrame("Frame", "GuideMenu", UIParent, "UIDropDownMenuTemplate")
-
-StaticPopupDialogs["GUIDE_CLEAR_NOTES"] = {
-    text = "Clear everything in the Claude panel's notes?",
-    button1 = YES, button2 = NO,
-    OnAccept = function()
-        wipe(db().notes); notes:Clear()
-        say("notes cleared.")
-    end,
-    timeout = 0, whileDead = true, hideOnEscape = true,
-}
 
 -- Point me to ------------------------------------------------------------
 -- Jonas, 2026-11-22: type a name - a creature, a rare, "mining trainer", an
@@ -550,7 +412,7 @@ local function findOpen() StaticPopup_Show("GUIDE_FIND") end
 local function menuItems()
     return {
         { text = "Guide " .. VERSION, isTitle = true, notCheckable = true },
-        { text = "Claude panel", notCheckable = true, func = togglePanel },
+        { text = "Chat window", notCheckable = true, func = togglePanel },
         { text = "Point me to...", notCheckable = true, func = findOpen },
         -- the same as /way reset (Jonas, 2026-10-11: "an ability to Clear target")
         { text = "Stop guiding", notCheckable = true, disabled = not guiding(),
@@ -568,7 +430,6 @@ local function menuItems()
             frame:ClearAllPoints(); frame:SetPoint("TOP", UIParent, "TOP", 0, -120)
             say("big arrow back at the top of the screen.")
         end },
-        { text = "Clear notes...", notCheckable = true, func = function() StaticPopup_Show("GUIDE_CLEAR_NOTES") end },
         { text = CLOSE, notCheckable = true, func = function() CloseDropDownMenus() end },
     }
 end
@@ -710,7 +571,10 @@ dotTicker:SetScript("OnUpdate", function() if #dots > 0 then drawDots() end end)
 local handlers = {}
 
 -- For DungeonMap.lua, loaded after this file.
-GuideCore = { handlers = handlers, say = say, rotate = rotate }
+GuideCore = { handlers = handlers, say = say, rotate = rotate, tint = tint, db = db, state = state,
+    guiding = guiding, guideDetail = guideDetail, parcels = parcels, updateText = updateText,
+    PREFIX = PREFIX, CLAUDE = TRUSTED, VERSION = VERSION,
+    stop = function() SendAddonMessage(PREFIX, "S", "WHISPER", UnitName("player")) end }
 
 local function split(msg)
     local t = {}
@@ -740,14 +604,14 @@ handlers.A = function(f)
     buttonIcon:SetTexture("Interface\\Minimap\\MinimapArrow")
     buttonIcon:SetWidth(24); buttonIcon:SetHeight(24)
     if db().bigArrow then frame:Show() end
-    if panel:IsShown() then refreshPanel() end
+    refreshPanel()
 end
 
 local function stopGuiding(text)
     state.heading = nil
     clearDots()
     frame:Hide(); idleIcon()
-    if panel:IsShown() then refreshPanel() end
+    refreshPanel()
     say(text)
 end
 
@@ -758,7 +622,7 @@ handlers.P = function(f)
         table.insert(dots, { tonumber(n), tonumber(w) })
     end
     if #dots == 0 then clearDots() end
-    if panel:IsShown() then refreshPanel() end
+    refreshPanel()
 end
 
 handlers.D = function(f)
@@ -778,10 +642,7 @@ handlers.N = function(f)
     -- show when it was written, not when it arrived
     local written, rest = string.match(text, "^%((%d%d/%d%d %d%d:%d%d)%) (.*)$")
     if written then stamp, text = written, rest end
-    local list = db().notes
-    table.insert(list, { stamp, text })
-    while #list > MAX_NOTES do table.remove(list, 1) end
-    addNote(text, stamp)
+    GuideCore.note(stamp, text)
 end
 
 local parcelsTold = false
@@ -790,11 +651,11 @@ handlers.B = function(f)
     for id, entry, count in string.gmatch(f[2] or "", "(%d+):(%d+):(%d+)") do
         table.insert(parcels, { id = id, entry = tonumber(entry), count = tonumber(count) })
     end
-    layoutParcels()
+    GuideCore.parcelsChanged()
     -- once a login; a parcel given while you play is announced by the server
     if #parcels > 0 and not parcelsTold then
         parcelsTold = true
-        say(string.format("Claude left you %s - open the Claude panel (/guide) and click to take %s.",
+        say(string.format("Claude left you %s - open the chat (/guide) to take %s.",
             #parcels == 1 and "a parcel" or (#parcels .. " parcels"), #parcels == 1 and "it" or "them"))
     end
 end
@@ -843,7 +704,7 @@ handlers.U = function(f)
     if not older(VERSION, f[2]) then return end
     local known = db().update
     db().update = { version = f[2], note = f[3] or "" }
-    if panel:IsShown() then refreshPanel() end
+    refreshPanel()
     -- PLAYER_LOGIN already said it for this version; say it once per login
     if known and known.version == f[2] then return end
     say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r Copy the new Guide folder into Interface\\AddOns, then /reload.")
@@ -894,7 +755,6 @@ events:SetScript("OnEvent", function(self, event, prefix, msg, channel, sender)
         if cp then coordBox:ClearAllPoints(); coordBox:SetPoint(cp[1], UIParent, cp[2], cp[3], cp[4]) end
         setCoordBox(db().coordBox)
         if not IsAddOnLoaded("TomTom") then SLASH_GUIDEWAY2 = "/way" end
-        for _, n in ipairs(db().notes) do addNote(n[2], n[1]) end
         if updateText() then say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r Copy the new Guide folder into Interface\\AddOns, then /reload.") end
         return
     end

@@ -4,7 +4,7 @@ A World of Warcraft 3.3.5a addon for one private realm: directions from
 Claude, the realm's resident game master. Claude can point an arrow at a
 spot, a creature, a list of places or a hunt, and Guide shows it: a compass
 outdoors, a route through the corridors inside dungeons, stars on the
-minimap for the rest. It also has a small panel for Claude's notes, a `/way`
+minimap for the rest. It also has a chat window for Claude, the guild and its members, a `/way`
 command and a movable coordinate box.
 
 Inside the old dungeons and raids (levels 1-60), where the game's own map
