@@ -1,5 +1,6 @@
 --[[
-Guide's chat window: Claude, the guild, and each guild member, a tab each.
+Guide's chat window: tabs along the top for Claude, the guild and the people
+you write with.
 
 Jonas, 2026-12-28: "Goal is to have this UI be the preferred way to talk to
 Claude. It should look similar to a proper text chat app" - and the guild as
@@ -36,7 +37,6 @@ local GUILD_MOST = 5000     -- guild lines in one session, scrolling back
 local GUILD_PAGE = 60       -- lines the server sends at a time (guide.cpp)
 local PAGE = 60             -- lines drawn at first, and more for each scroll to the top
 local LIMIT = 250           -- bytes the game takes in one chat line
-local LIST_W = 128
 local SIZES = { { "Small", 13 }, { "Normal", 15 }, { "Large", 17 }, { "Very large", 19 } }
 
 local C = {
@@ -170,6 +170,7 @@ local function add(t, item, quiet)
     local items = t.items
     -- a new line is the last one, also when this PC's clock is behind the server's
     item.t = item.t or math.max(time(), items[#items] and items[#items].t or 0)
+    t.hidden = nil              -- a closed tab opens again with a new line
     -- almost always last; a line from the server's keeping may belong earlier
     local at = #items + 1
     while at > 1 and items[at - 1].t > item.t do at = at - 1 end
@@ -567,11 +568,11 @@ end
 -- The window -------------------------------------------------------------------------
 
 win = CreateFrame("Frame", "GuidePanel", UIParent)
-win:SetWidth(560); win:SetHeight(460)
+win:SetWidth(470); win:SetHeight(460)
 win:SetPoint("RIGHT", UIParent, "RIGHT", -60, 20)
 win:SetFrameStrata("MEDIUM"); win:SetToplevel(true)
 win:SetMovable(true); win:SetResizable(true); win:SetClampedToScreen(true)
-win:SetMinResize(440, 300); win:SetMaxResize(1000, 900)
+win:SetMinResize(380, 280); win:SetMaxResize(1000, 900)
 win:EnableMouse(true); win:RegisterForDrag("LeftButton")
 win:Hide()
 tinsert(UISpecialFrames, "GuidePanel")          -- Escape closes it
@@ -587,41 +588,48 @@ end
 win:SetScript("OnDragStart", win.StartMoving)
 win:SetScript("OnDragStop", savePlace)
 
--- The list of conversations, down the left side
-local list = CreateFrame("Frame", nil, win)
-list:SetPoint("TOPLEFT", 14, -20); list:SetPoint("BOTTOMLEFT", 14, 20); list:SetWidth(LIST_W)
-list:EnableMouseWheel(true)
+-- The tabs, along the top (Jonas, 2026-12-28: "we will never have many of them
+-- anyway. So Claude, Guild, and then any personal chats?")
+local TAB_H = 30
+local tabs = CreateFrame("Frame", nil, win)
+tabs:SetPoint("TOPLEFT", 22, -18); tabs:SetPoint("TOPRIGHT", -72, -18); tabs:SetHeight(TAB_H)
 local divider = win:CreateTexture(nil, "BORDER")
-divider:SetTexture(C.gold[1], C.gold[2], C.gold[3], 0.3)
-divider:SetWidth(1)
-divider:SetPoint("TOPLEFT", list, "TOPRIGHT", 6, 4); divider:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 6, -4)
+divider:SetTexture(C.gold[1], C.gold[2], C.gold[3], 0.35)
+divider:SetHeight(1)
+divider:SetPoint("TOPLEFT", 14, -52); divider:SetPoint("TOPRIGHT", -14, -52)
 
-local rows, listOffset = {}, 0
-local ROW_H = 34
-local select, tabMenu
+local rows = {}
+local select, tabMenu, peopleMenu
 
 local function row(i)
     if rows[i] then return rows[i] end
-    local b = CreateFrame("Button", nil, list)
-    b:SetHeight(ROW_H - 3)
-    b:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H - 4); b:SetPoint("RIGHT")
+    local b = CreateFrame("Button", nil, tabs)
+    b:SetHeight(TAB_H)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.paint = box(b, "bubble", 7, 0.375)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetWidth(22); b.icon:SetHeight(22); b.icon:SetPoint("LEFT", 6, 0)
+    b.icon:SetWidth(20); b.icon:SetHeight(20); b.icon:SetPoint("LEFT", 7, 0)
     b.dot = b:CreateTexture(nil, "OVERLAY")
     b.dot:SetTexture(ART .. "dot"); b.dot:SetWidth(8); b.dot:SetHeight(8)
     b.dot:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 3, -3)
     b.dot:SetVertexColor(unpack(C.green))
-    b.name = text(b, 14, C.text)
-    b.name:SetPoint("LEFT", b.icon, "RIGHT", 7, 0); b.name:SetPoint("RIGHT", -26, 0); b.name:SetHeight(16)
+    b.name = text(b, 15, C.text)
+    b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
     b.badge = b:CreateTexture(nil, "ARTWORK")
     b.badge:SetTexture(ART .. "dot"); b.badge:SetWidth(19); b.badge:SetHeight(19)
     b.badge:SetPoint("RIGHT", -5, 0); b.badge:SetVertexColor(unpack(C.gold))
     b.count = text(b, 12, { 0.08, 0.07, 0.04 })
     b.count:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
-    b:SetScript("OnEnter", function(self) if G.active ~= self.thread then self.paint(C.bar, 0.8) end end)
-    b:SetScript("OnLeave", function(self) if G.active ~= self.thread then self.paint(C.bar, 0) end end)
+    b:SetScript("OnEnter", function(self)
+        if G.active ~= self.thread then self.paint(C.bar, 0.9) end
+        if self.short then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(threadName(self.thread)); GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(self)
+        if G.active ~= self.thread then self.paint(C.bar, 0) end
+        GameTooltip:Hide()
+    end)
     b:SetScript("OnClick", function(self, which)
         select(self.thread)
         if which == "RightButton" then tabMenu(self.thread) end
@@ -630,22 +638,32 @@ local function row(i)
     return b
 end
 
--- Claude, the guild, then people: the latest conversation first.
+-- Somebody else in the guild
+local plus = CreateFrame("Button", nil, tabs)
+plus:SetWidth(24); plus:SetHeight(TAB_H)
+local plusText = text(plus, 20, C.dim)
+plusText:SetPoint("CENTER", 0, 1); plusText:SetText("+")
+plus:SetScript("OnEnter", function(self)
+    plusText:SetTextColor(unpack(C.pale))
+    GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Write to somebody"); GameTooltip:Show()
+end)
+plus:SetScript("OnLeave", function() plusText:SetTextColor(unpack(C.dim)); GameTooltip:Hide() end)
+plus:SetScript("OnClick", function() GameTooltip:Hide(); peopleMenu() end)
+
+-- Claude, the guild, then the people written with, in an order that stays put.
 local function ordered()
-    local out, people = { claudeThread() }, {}
+    local out = { claudeThread() }
     local guild = guildThread()
     if guild and (IsInGuild() or #guild.items > 0) then table.insert(out, guild) end
     for _, t in ipairs(store().threads) do
-        if t.kind == "person" and (t.member or #t.items > 0) then table.insert(people, t) end
+        if t.kind == "person" and (G.active == t or (#t.items > 0 and not t.hidden)) then table.insert(out, t) end
     end
-    local function last(t) return t.items[#t.items] and t.items[#t.items].t or 0 end
-    table.sort(people, function(a, b)
-        local x, y = last(a), last(b)
-        if x ~= y then return x > y end
-        return a.names[1] < b.names[1]
-    end)
-    for _, t in ipairs(people) do table.insert(out, t) end
     return out
+end
+
+local function isOnline(t)
+    for _, n in ipairs(t.names) do if online[n] then return true end end
+    return false
 end
 
 -- The number on the minimap button: messages to you. The guild's are counted
@@ -668,50 +686,65 @@ refreshList = function()
     if not win:IsShown() then return end
 
     local all = ordered()
-    local fit = math.max(1, math.floor((list:GetHeight() - 4) / ROW_H))
-    listOffset = math.max(0, math.min(listOffset, #all - fit))
-    for i = 1, math.max(fit, #rows) do
-        local t = i <= fit and all[i + listOffset]
-        if t then
-            local b = row(i)
-            b.thread = t
-            setIcon(b.icon, t)
-            b.name:SetText(threadName(t))
-            local on = false
-            if t.kind == "person" then for _, n in ipairs(t.names) do on = on or online[n] end end
-            if on then b.dot:Show() else b.dot:Hide() end
-            if (t.unread or 0) > 0 then
-                b.count:SetText(t.unread > 99 and "99" or t.unread); b.badge:Show(); b.count:Show()
-            else
-                b.badge:Hide(); b.count:Hide()
-            end
-            b.paint(C.mine, G.active == t and 0.75 or 0)
-            local c = G.active == t and C.pale or (t.kind ~= "person" or on or t.unread > 0) and C.text or C.dim
-            b.name:SetTextColor(c[1], c[2], c[3])
-            b:Show()
-        elseif rows[i] then
-            rows[i]:Hide()
+    local room = tabs:GetWidth() - 26
+    local widths, total = {}, 0
+    for i, t in ipairs(all) do
+        local b = row(i)
+        b.thread, b.short = t, nil
+        setIcon(b.icon, t)
+        b.name:SetText(threadName(t)); b.name:Show()
+        local on = t.kind == "person" and isOnline(t)
+        if on then b.dot:Show() else b.dot:Hide() end
+        local extra = 0
+        if (t.unread or 0) > 0 then
+            b.count:SetText(t.unread > 99 and "99" or t.unread); b.badge:Show(); b.count:Show()
+            extra = 23
+        else
+            b.badge:Hide(); b.count:Hide()
+        end
+        b.paint(G.active == t and C.mine or C.bar, G.active == t and 0.8 or 0)
+        local c = G.active == t and C.pale or (t.kind ~= "person" or on or (t.unread or 0) > 0) and C.text or C.dim
+        b.name:SetTextColor(c[1], c[2], c[3])
+        widths[i] = { math.ceil(b.name:GetStringWidth()) + 43 + extra, 34 + extra }
+        total = total + widths[i][1] + 3
+    end
+    -- too narrow for all the names: people show as their class icon, last ones first
+    for i = #all, 1, -1 do
+        if total > room and all[i].kind == "person" and G.active ~= all[i] then
+            total = total - widths[i][1] + widths[i][2]
+            widths[i][1] = widths[i][2]
+            rows[i].short = true; rows[i].name:Hide()
         end
     end
+    local x = 0
+    for i = 1, #rows do
+        local b = rows[i]
+        if all[i] and (x + widths[i][1] <= room or G.active == all[i]) then
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", x, 0)
+            b:SetWidth(widths[i][1]); b:Show()
+            x = x + widths[i][1] + 3
+        else
+            b:Hide()        -- still there under the +
+        end
+    end
+    plus:ClearAllPoints(); plus:SetPoint("TOPLEFT", x, 0)
+    if IsInGuild() then plus:Show() else plus:Hide() end
 end
-list:SetScript("OnMouseWheel", function(_, d) listOffset = listOffset - d; refreshList() end)
 
--- The right side: who, the guidance bar, the messages, the writing line
+-- Below: a line about who it is, the guidance bar, the messages, the writing line
 local pane = CreateFrame("Frame", nil, win)
-pane:SetPoint("TOPLEFT", LIST_W + 32, -16); pane:SetPoint("BOTTOMRIGHT", -20, 20)
+pane:SetPoint("TOPLEFT", 22, -58); pane:SetPoint("BOTTOMRIGHT", -20, 20)
 
-local title = text(pane, 18, C.pale, STANDARD_TEXT_FONT)
-title:SetPoint("TOPLEFT", 0, -4)
 local status = text(pane, 13, C.dim)
-status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2); status:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+status:SetPoint("TOPLEFT", 2, 0); status:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
 
-local closeButton = glyph(pane, "close", CLOSE, function() G.toggle() end)
-closeButton:SetPoint("TOPRIGHT", -2, -4)
-local gearButton = glyph(pane, "gear", "Settings", function() tabMenu(G.active, true) end)
-gearButton:SetPoint("RIGHT", closeButton, "LEFT", -5, 0)
+local closeButton = glyph(win, "close", CLOSE, function() G.toggle() end)
+closeButton:SetPoint("TOPRIGHT", -22, -23)
+local gearButton = glyph(win, "gear", "Settings", function() tabMenu(G.active, true) end)
+gearButton:SetPoint("RIGHT", closeButton, "LEFT", -4, 0)
 
 local bar = CreateFrame("Frame", nil, pane)
-bar:SetPoint("TOPLEFT", 0, -46); bar:SetPoint("RIGHT"); bar:SetHeight(40)
+bar:SetPoint("TOPLEFT", 0, -20); bar:SetPoint("RIGHT"); bar:SetHeight(40)
 box(bar, "bubble", 8, 0.375)(C.bar)
 local barArrow = bar:CreateTexture(nil, "ARTWORK")
 barArrow:SetTexture("Interface\\Minimap\\MinimapArrow")
@@ -1031,7 +1064,6 @@ end)
 G.refresh = function()
     local t = G.active
     if not win:IsShown() or not t then return end
-    title:SetText(threadName(t))
     local update = t.kind == "claude" and G.updateText()
     if update then
         status:SetText(update); status:SetTextColor(1, 0.55, 0.3)
@@ -1044,8 +1076,7 @@ G.refresh = function()
         elseif t.kind == "claude" then
             status:SetText("Questions, directions and help")
         else
-            local on
-            for _, n in ipairs(t.names) do if online[n] then on = n end end
+            local on = isOnline(t)
             local others = {}
             for _, n in ipairs(t.names) do if n ~= threadName(t) and #others < 4 then table.insert(others, n) end end
             status:SetText((on and "Online" or "Not online") .. (#others > 0 and (", also " .. table.concat(others, ", ")) or ""))
@@ -1061,7 +1092,7 @@ G.refresh = function()
     end
     if G.barShown ~= (guide and true or false) then
         G.barShown = guide and true or false
-        scroll:SetPoint("TOPLEFT", 0, guide and -92 or -46)
+        scroll:SetPoint("TOPLEFT", 0, guide and -66 or -20)
         dirty = true
     end
     hint:SetText("Write to " .. (t.kind == "guild" and "the guild" or threadName(t)))
@@ -1180,6 +1211,34 @@ tabMenu = function(t, settings)
             local d = StaticPopup_Show("GUIDE_CLEAR_CHAT", threadName(t))
             if d then d.data = t end
         end })
+    end
+    if t.kind == "person" and not settings then
+        table.insert(items, { text = "Close this tab", notCheckable = true, func = function()
+            t.hidden = true
+            if G.active == t then select(claudeThread()) else refreshList() end
+        end })
+    end
+    table.insert(items, { text = CANCEL, notCheckable = true, func = function() CloseDropDownMenus() end })
+    EasyMenu(items, menu, "cursor", 0, 0, "MENU")
+end
+
+-- Everybody in the guild, those online first
+peopleMenu = function()
+    local people = {}
+    for _, t in ipairs(store().threads) do
+        if t.kind == "person" and (t.member or #t.items > 0) then table.insert(people, t) end
+    end
+    table.sort(people, function(a, b)
+        local x, y = isOnline(a), isOnline(b)
+        if x ~= y then return x end
+        return threadName(a) < threadName(b)
+    end)
+    local items = { { text = "Write to", isTitle = true, notCheckable = true } }
+    for _, t in ipairs(people) do
+        local name = threadName(t)
+        if isOnline(t) then name = "|cff66e666" .. name .. "|r" end
+        if (t.unread or 0) > 0 then name = name .. " (" .. t.unread .. ")" end
+        table.insert(items, { text = name, notCheckable = true, func = function() t.hidden = nil; select(t); edit:SetFocus() end })
     end
     table.insert(items, { text = CANCEL, notCheckable = true, func = function() CloseDropDownMenus() end })
     EasyMenu(items, menu, "cursor", 0, 0, "MENU")

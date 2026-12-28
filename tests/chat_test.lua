@@ -40,7 +40,7 @@ end
 GetTime, GetPlayerFacing, GetItemIcon, GetItemInfo = function() return clock end, function() return 0 end, function() return "i" end, function() return "Tuber", nil, 1 end
 local hooks = {}
 hooksecurefunc, ChatFrame_AddMessageEventFilter = function(n, f) hooks[n] = f end, function(e, f) filters[e] = f end
-GameTooltip = widget("tip"); EasyMenu = function() end; SetItemRef = function() end; SendAddonMessage = function() end
+GameTooltip = widget("tip"); local lastMenu; EasyMenu = function(m) lastMenu = m end; CloseDropDownMenus = function() end; SetItemRef = function() end; SendAddonMessage = function() end
 local events
 SendChatMessage = function(t, kind, _, to) table.insert(sent, { t, kind, to }) end
 GuideDB = { notes = { { "26/12 10:00", "An old note" } } }
@@ -161,6 +161,7 @@ ok(GuideDB.chat.lastWhisper == 205, "remembers where it was")
 W("206", tostring(now), "Celebren", "Wera", "ou", "important")
 local w = thread("person", "Wera")
 ok(w.items[1].wait and GuideDB.chat.lastWhisper == 205, "waits, and does not move the mark")
+tick()
 for _, f in ipairs(frames) do if f.thread == w then f.scripts.OnClick(f, "LeftButton") end end; tick()
 ok(visible("Waiting - Wera"), "says that it waits")
 W("end", "0", "206"); ok(w.items[1].wait, "still waiting"); W("end", "0", ""); ok(not w.items[1].wait, "collected")
@@ -169,6 +170,14 @@ me = "Norim"; events(nil, "PLAYER_LOGIN"); events(nil, "CHAT_MSG_WHISPER", "Hi N
 ok(visible("as Norim") and visible("One two."), "one conversation across characters")
 for i = 1, 500 do events(nil, "CHAT_MSG_WHISPER", "l" .. i, "Tigge") end; tick()
 ok(#p.items == 400, "a conversation keeps 400 lines")
+-- tabs: people only once something was written, the + for the others
+G.handlers.E({ "E", "other", "Greta" }); G.toggle(); G.toggle(); tick()
+local function tab(name) for _, f in ipairs(frames) do if f.shown and f.thread and f.name and f.name.txt == name then return f end end end
+ok(tab("Claude") and tab("Guild") and tab("Tigge") and not tab("Greta"), "tabs")
+tab("Tigge").scripts.OnClick(tab("Tigge"), "RightButton")
+for _, m in ipairs(lastMenu) do if m.text == "Close this tab" then m.func() end end; tick()
+ok(not tab("Tigge") and G.active == claude, "a tab can be closed")
+events(nil, "CHAT_MSG_WHISPER", "again", "Tigge"); tick(); ok(tab("Tigge"), "and comes back with a new line")
 -- closing: Escape and the cross do, the map and loading screens do not
 WorldMapFrame = widget("Frame"); WorldMapFrame.shown = false
 GuidePanel:Show(); WorldMapFrame.shown = true; GuidePanel:Hide(); clock = clock + 1; tick()
