@@ -37,7 +37,7 @@ local GUILD_PAGE = 60       -- lines the server sends at a time (guide.cpp)
 local PAGE = 60             -- lines drawn at first, and more for each scroll to the top
 local LIMIT = 250           -- bytes the game takes in one chat line
 local LIST_W = 128
-local SIZES = { { "Small", 12 }, { "Normal", 14 }, { "Large", 16 }, { "Very large", 18 } }
+local SIZES = { { "Small", 13 }, { "Normal", 15 }, { "Large", 17 }, { "Very large", 19 } }
 
 local C = {
     gold = { 0.79, 0.63, 0.29 }, pale = { 0.94, 0.81, 0.49 }, text = { 0.94, 0.94, 0.95 },
@@ -216,8 +216,21 @@ local function stampTime(stamp)
     return at
 end
 
+-- Before 0.10.0 every answer also came as a note, cut at 240 bytes: true when
+-- the whisper itself is here.
+local function sameAnswer(t, text, at)
+    local head = string.sub(text, 1, 150)
+    for _, x in ipairs(t.items) do
+        if x.who == CLAUDE and not x.note and math.abs(x.t - at) < 180 and string.sub(x.text, 1, #head) == head then return true end
+    end
+end
+
+local function unsigned(text) return (string.gsub(text, "%s*/Claude%s*$", "")) end
+
 G.note = function(stamp, text)
-    add(claudeThread(), { who = CLAUDE, text = text, t = stampTime(stamp), note = true })
+    text = unsigned(text)
+    local t, at = claudeThread(), stampTime(stamp)
+    if not sameAnswer(t, text, at) then add(t, { who = CLAUDE, text = text, t = at, note = true }) end
 end
 
 local lastSent          -- { thread, to, text, at }: to mark what did not arrive
@@ -380,6 +393,11 @@ G.handlers.W = function(f)
             end
         end
         catching, wFresh, hist, dirty = false, false, nil, true
+        local c = claudeThread()
+        for i = #c.items, 1, -1 do
+            local x = c.items[i]
+            if x.note and sameAnswer(c, x.text, x.t) then table.remove(c.items, i) end
+        end
         return
     end
     local id, at, from, to, flags = tonumber(f[2]), tonumber(f[3]), f[4], f[5], f[6] or ""
@@ -687,7 +705,7 @@ title:SetPoint("TOPLEFT", 0, -4)
 local status = text(pane, 13, C.dim)
 status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2); status:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
 
-local closeButton = glyph(pane, "close", CLOSE, function() win:Hide() end)
+local closeButton = glyph(pane, "close", CLOSE, function() G.toggle() end)
 closeButton:SetPoint("TOPRIGHT", -2, -4)
 local gearButton = glyph(pane, "gear", "Settings", function() tabMenu(G.active, true) end)
 gearButton:SetPoint("RIGHT", closeButton, "LEFT", -5, 0)
@@ -857,7 +875,7 @@ end
 local function draw()
     local t = G.active
     if not t or not win:IsShown() then return end
-    local size = store().size or 14
+    local size = store().size or 15
     local width = scroll:GetWidth()
     if width < 50 then return end
     page:SetWidth(width)
@@ -910,7 +928,7 @@ local function draw()
             else
                 b.who:Hide()
             end
-            b.text:SetFont(FONT, size)
+            b.text:SetFont(FONT, size); b.text:SetSpacing(2)
             b.text:SetWidth(0)
             b.text:SetText(item.text)
             local w = b.text:GetStringWidth()
@@ -1061,7 +1079,9 @@ end
 
 -- The clock: draws once a frame at most, however many lines came.
 local ticker, roster, wide = CreateFrame("Frame"), 0, 0
+local comeBack
 ticker:SetScript("OnUpdate", function(_, passed)
+    comeBack()
     if reading and GetTime() - reading > 300 then reading = nil; dirty = true end
     if G.askAgain and GetTime() > G.askAgain then G.askAgain = nil; dirty = true end
     if win:IsShown() then
@@ -1082,13 +1102,28 @@ win:SetScript("OnShow", function()
     readRoster()
     select(G.active or claudeThread())
 end)
+-- Escape closes it, through UISpecialFrames. But so do the full-screen map and
+-- every loading screen, and those are not you closing it (mele's test): then it
+-- comes back. ToggleGameMenu is what the Escape key runs.
+local hiddenAt
 win:SetScript("OnHide", function(self)
     edit:ClearFocus()
-    -- hidden with the whole interface (Alt-Z, logging out) is not closed
-    if not self:IsShown() then store().open = false end
+    if not self:IsShown() then hiddenAt = GetTime() end     -- else hidden with the whole interface
 end)
 
-G.toggle = function() if win:IsShown() then win:Hide() else win:Show() end end
+local function closed() hiddenAt = nil; store().open = false end
+hooksecurefunc("ToggleGameMenu", function() if hiddenAt == GetTime() then closed() end end)
+
+comeBack = function()
+    if hiddenAt and GetTime() > hiddenAt and not (WorldMapFrame and WorldMapFrame:IsShown()) then
+        hiddenAt = nil
+        win:Show()
+    end
+end
+
+G.toggle = function()
+    if win:IsShown() then win:Hide(); closed() else hiddenAt = nil; win:Show() end
+end
 
 G.parcelsChanged = function()
     -- one you took is gone from the list: that belongs in the conversation
@@ -1107,10 +1142,13 @@ end
 
 -- Resizing, bottom right
 local grip = CreateFrame("Button", nil, win)
-grip:SetWidth(16); grip:SetHeight(16); grip:SetPoint("BOTTOMRIGHT", -5, 5)
+grip:SetWidth(18); grip:SetHeight(18); grip:SetPoint("BOTTOMRIGHT", -4, 4)
 grip:SetFrameLevel(win:GetFrameLevel() + 6)
 grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
 grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+grip:GetNormalTexture():SetVertexColor(1, 0.86, 0.5)
+grip:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText("Drag to resize"); GameTooltip:Show() end)
+grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 grip:SetScript("OnMouseDown", function() win:StartSizing("BOTTOMRIGHT") end)
 grip:SetScript("OnMouseUp", savePlace)
 
@@ -1131,7 +1169,7 @@ tabMenu = function(t, settings)
     local items = { { text = settings and "Chat window" or threadName(t), isTitle = true, notCheckable = true } }
     if settings then
         for _, s in ipairs(SIZES) do
-            table.insert(items, { text = s[1] .. " text", checked = (store().size or 14) == s[2],
+            table.insert(items, { text = s[1] .. " text", checked = (store().size or 15) == s[2],
                 func = function() store().size = s[2]; edit:SetFont(FONT, math.min(16, s[2])); dirty = true end })
         end
         table.insert(items, { text = "Claude also in the normal chat", checked = not store().quiet,
@@ -1177,14 +1215,14 @@ events:SetScript("OnEvent", function(self, event, ...)
     -- what the old panel kept
     if not s.notesMoved then
         s.notesMoved = true
-        for _, n in ipairs(db().notes) do add(claudeThread(), { who = CLAUDE, text = n[2], t = stampTime(n[1]), note = true }, true) end
+        for _, n in ipairs(db().notes) do add(claudeThread(), { who = CLAUDE, text = unsigned(n[2]), t = stampTime(n[1]), note = true }, true) end
     end
     local p = s.place
     if p then
         win:ClearAllPoints(); win:SetPoint(p[1], UIParent, p[2], p[3], p[4])
         win:SetWidth(p[5]); win:SetHeight(p[6])
     end
-    edit:SetFont(FONT, math.min(16, s.size or 14))
+    edit:SetFont(FONT, math.min(16, s.size or 15))
     G.active = claudeThread()
     if s.open then win:Show() end
     dirty = true

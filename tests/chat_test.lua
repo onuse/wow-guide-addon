@@ -15,6 +15,7 @@ local function widget(kind, name, parent)
         if k == "GetStringHeight" or k == "GetHeight" then return function(s) return s.kind == "font" and 14 or s.h end end
         if k == "GetWidth" then return function(s) return s.w end end
         if k == "GetFrameLevel" then return function() return 1 end end
+        if k == "GetNormalTexture" then return function() return widget("tex") end end
         if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
         if k == "CreateTexture" then return function() return widget("tex") end end
         if k == "CreateFontString" then return function() local f = widget("font"); table.insert(frames, f); return f end end
@@ -37,7 +38,8 @@ GetGuildRosterInfo = function(i)
     return "Celebren", "", 1, 60, "Rogue", "", "", "", 1, "", "ROGUE"
 end
 GetTime, GetPlayerFacing, GetItemIcon, GetItemInfo = function() return clock end, function() return 0 end, function() return "i" end, function() return "Tuber", nil, 1 end
-hooksecurefunc, ChatFrame_AddMessageEventFilter = function() end, function(e, f) filters[e] = f end
+local hooks = {}
+hooksecurefunc, ChatFrame_AddMessageEventFilter = function(n, f) hooks[n] = f end, function(e, f) filters[e] = f end
 GameTooltip = widget("tip"); EasyMenu = function() end; SetItemRef = function() end; SendAddonMessage = function() end
 local events
 SendChatMessage = function(t, kind, _, to) table.insert(sent, { t, kind, to }) end
@@ -54,7 +56,7 @@ local n = 0
 local function ok(cond, what) n = n + 1; if not cond then error("FAILED: " .. what, 2) end end
 local function thread(kind, name) for _, t in ipairs(GuideDB.chat.threads) do if t.kind == kind and (not name or t.names[1] == name) then return t end end end
 
-GuidePanel:Hide()
+GuidePanel.shown = false
 events(nil, "PLAYER_LOGIN"); tick()
 local claude = thread("claude")
 ok(claude.items[1].text == "An old note", "old notes move in")
@@ -167,4 +169,15 @@ me = "Norim"; events(nil, "PLAYER_LOGIN"); events(nil, "CHAT_MSG_WHISPER", "Hi N
 ok(visible("as Norim") and visible("One two."), "one conversation across characters")
 for i = 1, 500 do events(nil, "CHAT_MSG_WHISPER", "l" .. i, "Tigge") end; tick()
 ok(#p.items == 400, "a conversation keeps 400 lines")
+-- closing: Escape and the cross do, the map and loading screens do not
+WorldMapFrame = widget("Frame"); WorldMapFrame.shown = false
+GuidePanel:Show(); WorldMapFrame.shown = true; GuidePanel:Hide(); clock = clock + 1; tick()
+ok(not GuidePanel.shown, "away under the map"); WorldMapFrame.shown = false; tick()
+ok(GuidePanel.shown and GuideDB.chat.open, "back after the map")
+GuidePanel:Hide(); hooks.ToggleGameMenu(); clock = clock + 1; tick()
+ok(not GuidePanel.shown and not GuideDB.chat.open, "Escape closes")
+G.toggle(); G.toggle(); clock = clock + 1; tick(); ok(not GuidePanel.shown, "the button closes")
+-- an answer that came as a note too
+events(nil, "CHAT_MSG_WHISPER", "Twice. /Claude", "Claude"); local many = #claude.items
+G.note(os.date("%d/%m %H:%M", claude.items[many].t), "Twice. /Claude"); ok(#claude.items == many, "not shown twice")
 print(n .. " checks passed")
