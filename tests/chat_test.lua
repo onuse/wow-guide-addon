@@ -107,7 +107,7 @@ O("99", tostring(now - 90000), "Wera", "", "older"); O("end", "1", "100"); tick(
 ok(g.items[1].text == "older" and g.unread == 0 and visible("older"), "older lines in front, not news")
 clock = clock + 20
 for _, f in ipairs(frames) do if f.kind == "ScrollFrame" then f.scripts.OnMouseWheel(f, 1) end end
-ok(#addon == 2, "a short page was the last")
+ok(#addon == 3, "a short page was the last")
 for _, f in ipairs(frames) do if f.thread == claude then f.scripts.OnClick(f, "LeftButton") end end
 events(nil, "CHAT_MSG_GUILD", "mine", "Norim")
 ok(g.unread == 0, "own characters' lines are not unread")
@@ -139,6 +139,30 @@ ok(visible("5 pieces, waiting for you"), "parcel card")
 for _, f in ipairs(frames) do if f.id == "7" then f.take.scripts.OnClick(f.take) end end
 G.parcels[1] = nil; G.parcelsChanged(); tick()
 ok(visible("You took Tuber"), "taking it leaves a line")
+
+-- whispers from the server: what was heard live is not doubled, Claude's pieces join
+local W = function(...) G.handlers.W({ "W", ... }) end
+ok(addon[2] == "P\t0", "asks for the whispers")
+local pn, cn, pu = #p.items, #claude.items, p.unread
+W("200", tostring(now), "Tigge", "Celebren", "", "hej2")
+W("201", tostring(now - 900), "Celebren", "Sigrid", "om", "long "); W("201", tostring(now - 900), "Celebren", "Sigrid", "o", "one")
+W("202", tostring(now - 800), "Tigge", "Norim", "n", "while away")
+W("203", tostring(now - 700), "Claude", "Celebren", "", "Part"); W("204", tostring(now - 699), "Claude", "Celebren", "", "whole. /Claude")
+W("205", tostring(now - 690), "Claude", "Celebren", "", "Got it - reading now.")
+W("end", "6", "")
+ok(#p.items == pn + 2 and p.unread == pu + 1, "two new for Tigge, one of them news")
+ok(#claude.items == cn + 1, "Claude's two pieces are one")
+local joined; for _, x in ipairs(claude.items) do if x.text == "Part whole." then joined = x end end
+ok(joined and joined.id == 204, "joined text")
+ok(GuideDB.chat.lastWhisper == 205, "remembers where it was")
+-- to somebody offline
+W("206", tostring(now), "Celebren", "Wera", "ou", "important")
+local w = thread("person", "Wera")
+ok(w.items[1].wait and GuideDB.chat.lastWhisper == 205, "waits, and does not move the mark")
+for _, f in ipairs(frames) do if f.thread == w then f.scripts.OnClick(f, "LeftButton") end end; tick()
+ok(visible("Waiting - Wera"), "says that it waits")
+W("end", "0", "206"); ok(w.items[1].wait, "still waiting"); W("end", "0", ""); ok(not w.items[1].wait, "collected")
+for _, f in ipairs(frames) do if f.thread == claude then f.scripts.OnClick(f, "LeftButton") end end
 me = "Norim"; events(nil, "PLAYER_LOGIN"); events(nil, "CHAT_MSG_WHISPER", "Hi Norim. /Claude", "Claude"); tick()
 ok(visible("as Norim") and visible("One two."), "one conversation across characters")
 for i = 1, 500 do events(nil, "CHAT_MSG_WHISPER", "l" .. i, "Tigge") end; tick()

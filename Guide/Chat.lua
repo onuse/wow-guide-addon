@@ -13,7 +13,8 @@ So it works with people who do not run Guide.
 What it keeps (GuideDB.chat, one for all characters of the account):
   threads   { kind = "claude" | "guild" | "person", names, guild, unread, items }
   items     { t = unix time, who = sender, text, as = my character then,
-              sys = a centred line, fail = it was not delivered }
+              sys = a centred line, fail = it was not delivered, wait = it is
+              kept until they log in, note = from .guide note, id = the server's }
 A person is an account: the server says which guild characters belong
 together (E), so Sigrid and Tigge are one conversation. It says nothing about
 who is online; that comes from the game's own guild list.
@@ -22,6 +23,8 @@ The guild's lines are kept by the server, for good (Jonas, 2026-12-28: "the
 channel IS public"), and read from there a page at a time (O): the same
 history on every computer, with what was said while you were away. What is
 stored here of the guild only fills the tab until the server has answered.
+Whispers, Claude's too, it keeps for 14 days (W); one to somebody offline waits
+there until they log in.
 ]]
 
 local G = GuideCore
@@ -123,6 +126,7 @@ local function joinPerson(names)
         keep = { kind = "person", unread = 0, items = {} }
         table.insert(threads, keep)
     end
+    keep.member = true
     for _, n in ipairs(keep.names or {}) do if not has(names, n) then table.insert(names, n) end end
     keep.names = names
 end
@@ -213,7 +217,7 @@ local function stampTime(stamp)
 end
 
 G.note = function(stamp, text)
-    add(claudeThread(), { who = CLAUDE, text = text, t = stampTime(stamp) })
+    add(claudeThread(), { who = CLAUDE, text = text, t = stampTime(stamp), note = true })
 end
 
 local lastSent          -- { thread, to, text, at }: to mark what did not arrive
@@ -343,6 +347,87 @@ G.handlers.O = function(f)
         end
     end
     add(t, { who = who, text = text, t = at, id = id }, store().mine[who] or not string.find(flags, "n", 1, true))
+end
+
+-- Whispers the server kept: W <id> <unix> <from> <to> <flags> <text>, W end
+-- <lines> <ids still waiting>. At login: everything since the last login, which
+-- replaces what this computer heard live meanwhile (that has no numbers). During
+-- play: only what you just wrote to somebody offline.
+local wPart, catching, wFresh, hist = "", false, false, nil
+
+local function askWhispers()
+    catching, wFresh = true, true
+    SendAddonMessage(G.PREFIX, "P\t" .. (store().lastWhisper or 0), "WHISPER", UnitName("player"))
+end
+
+local function makeWay(from)
+    for _, t in ipairs(store().threads) do
+        for i = #t.items, 1, -1 do
+            local x = t.items[i]
+            if t.kind ~= "guild" and not (x.id or x.sys or x.note or x.fail) and x.t < started and x.t > from - 120 then
+                table.remove(t.items, i)
+            end
+        end
+    end
+end
+
+G.handlers.W = function(f)
+    if f[2] == "end" then
+        local waiting = "," .. (f[4] or "") .. ","
+        for _, t in ipairs(store().threads) do
+            for _, x in ipairs(t.items) do
+                if x.wait and not string.find(waiting, "," .. x.id .. ",", 1, true) then x.wait = nil end
+            end
+        end
+        catching, wFresh, hist, dirty = false, false, nil, true
+        return
+    end
+    local id, at, from, to, flags = tonumber(f[2]), tonumber(f[3]), f[4], f[5], f[6] or ""
+    wPart = wPart .. (f[7] or "")
+    if string.find(flags, "m", 1, true) then return end
+    local text = wPart
+    wPart = ""
+    if not id or not at or not from or not to then return end
+    local function flag(c) return string.find(flags, c, 1, true) and true or nil end
+    local s = store()
+    if catching then s.lastWhisper = math.max(s.lastWhisper or 0, id) end
+    if wFresh then wFresh = false; makeWay(at) end
+
+    local out = flag("o")
+    local other = out and to or from
+    s.mine[out and from or to] = true       -- also a character outside the guild
+    local claude = other == CLAUDE
+    local t = claude and claudeThread() or personThread(other, true)
+    if at <= (t.cleared or 0) then return end
+    t.last = other
+    local signed
+    if claude and not out then
+        if string.find(text, "^Got it %- reading now") then return end
+        local body = string.gsub(text, "%s*/Claude%s*$", "")
+        signed = body ~= text
+        text = body
+    end
+    for i = #t.items, 1, -1 do
+        local x = t.items[i]
+        if x.id == id then x.wait = flag("u"); return end
+        if not x.id and x.who == from and math.abs(x.t - at) < 120 and not x.note and not x.fail
+            and (x.text == text or (claude and not out and string.find(x.text, text, 1, true))) then
+            x.id = id
+            return
+        end
+    end
+    if claude then
+        if out then
+            hist = nil
+        elseif hist and not hist.signed and at - hist.at <= 10 then
+            if text ~= "" then hist.item.text = hist.item.text .. " " .. text end
+            hist.item.id, hist.at, hist.signed = id, at, signed
+            return
+        end
+        if text == "" then return end
+    end
+    local item = add(t, { who = from, text = text, t = at, id = id, as = out and from or to, wait = flag("u") }, not flag("n"))
+    if claude and not out then hist = { item = item, at = at, signed = signed } end
 end
 
 -- Lines out -----------------------------------------------------------------------
@@ -533,7 +618,7 @@ local function ordered()
     local guild = guildThread()
     if guild and (IsInGuild() or #guild.items > 0) then table.insert(out, guild) end
     for _, t in ipairs(store().threads) do
-        if t.kind == "person" then table.insert(people, t) end
+        if t.kind == "person" and (t.member or #t.items > 0) then table.insert(people, t) end
     end
     local function last(t) return t.items[#t.items] and t.items[#t.items].t or 0 end
     table.sort(people, function(a, b)
@@ -863,6 +948,7 @@ local function draw()
             b:Show()
             y = y + h + 4
             if item.fail then line("Not delivered - " .. (t.kind == "claude" and CLAUDE or threadName(t)) .. " is not online", C.red) end
+            if item.wait then line("Waiting - " .. threadName(t) .. " sees it at the next login") end
         end
         prev = item
     end
@@ -1036,7 +1122,7 @@ StaticPopupDialogs["GUIDE_CLEAR_CHAT"] = {
     button1 = YES, button2 = NO,
     OnAccept = function(self, t)
         if not t then return end
-        wipe(t.items); t.unread = 0; dirty = true
+        wipe(t.items); t.unread = 0; t.cleared = time(); dirty = true
     end,
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
@@ -1079,6 +1165,7 @@ events:SetScript("OnEvent", function(self, event, ...)
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         fresh = true
         askGuild(0)
+        askWhispers()
         return
     end
     if event ~= "PLAYER_LOGIN" then onEvent[event](...); return end
@@ -1090,7 +1177,7 @@ events:SetScript("OnEvent", function(self, event, ...)
     -- what the old panel kept
     if not s.notesMoved then
         s.notesMoved = true
-        for _, n in ipairs(db().notes) do add(claudeThread(), { who = CLAUDE, text = n[2], t = stampTime(n[1]) }, true) end
+        for _, n in ipairs(db().notes) do add(claudeThread(), { who = CLAUDE, text = n[2], t = stampTime(n[1]), note = true }, true) end
     end
     local p = s.place
     if p then
