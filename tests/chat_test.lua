@@ -104,6 +104,10 @@ GuideChatEdit:SetText("  hi there "); GuideChatEdit.scripts.OnEnterPressed(Guide
 ok(sent[1][1] == "hi there" and sent[1][2] == "WHISPER" and sent[1][3] == "Claude", "sent to Claude")
 events(nil, "CHAT_MSG_SYSTEM", "No player named 'Claude' is currently playing."); tick()
 ok(claude.items[#claude.items].fail and visible("Not delivered"), "undelivered is shown")
+local before, whole = #claude.items, string.rep("word ", 100) .. "end"
+GuideChatEdit:SetText(whole); GuideChatEdit.scripts.OnEnterPressed(GuideChatEdit)
+for i = 1, 3 do events(nil, "CHAT_MSG_SYSTEM", "No player named 'Claude' is currently playing.") end
+ok(#claude.items == before + 1 and claude.items[#claude.items].text == whole, "a long undelivered text is kept whole, once")
 ok(filters.CHAT_MSG_WHISPER(nil, "e", "x", "Claude") == false, "normal chat keeps Claude")
 GuideDB.chat.quiet = true
 ok(filters.CHAT_MSG_WHISPER(nil, "e", "x", "Claude") and not filters.CHAT_MSG_WHISPER(nil, "e", "x", "Tigge"), "quiet hides Claude only")

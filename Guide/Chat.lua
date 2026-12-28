@@ -329,7 +329,7 @@ local function send(t, text)
             SendChatMessage(line, "GUILD")
         else
             local to = t.kind == "claude" and CLAUDE or target(t)
-            lastSent = { thread = t, to = to, text = line, at = GetTime() }
+            lastSent = { thread = t, to = to, text = text, at = GetTime() }     -- all of it, however many lines
             SendChatMessage(line, "WHISPER", nil, to)
         end
     end
