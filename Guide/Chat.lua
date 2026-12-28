@@ -18,7 +18,10 @@ A person is an account: the server says which guild characters belong
 together (E), so Sigrid and Tigge are one conversation. It says nothing about
 who is online; that comes from the game's own guild list.
 
-Guild lines said while none of your characters was on arrive as O.
+The guild's lines are kept by the server, for good (Jonas, 2026-12-28: "the
+channel IS public"), and read from there a page at a time (O): the same
+history on every computer, with what was said while you were away. What is
+stored here of the guild only fills the tab until the server has answered.
 ]]
 
 local G = GuideCore
@@ -26,6 +29,8 @@ local db, CLAUDE = G.db, G.CLAUDE
 local ART = "Interface\\AddOns\\Guide\\art\\"
 local FONT = "Fonts\\ARIALN.TTF"
 local KEEP = 400            -- lines a conversation keeps
+local GUILD_MOST = 5000     -- guild lines in one session, scrolling back
+local GUILD_PAGE = 60       -- lines the server sends at a time (guide.cpp)
 local PAGE = 60             -- lines drawn at first, and more for each scroll to the top
 local LIMIT = 250           -- bytes the game takes in one chat line
 local LIST_W = 128
@@ -158,13 +163,14 @@ local refreshList
 local function isActive(t) return win:IsShown() and G.active == t end
 
 local function add(t, item, quiet)
-    item.t = item.t or time()
     local items = t.items
+    -- a new line is the last one, also when this PC's clock is behind the server's
+    item.t = item.t or math.max(time(), items[#items] and items[#items].t or 0)
     -- almost always last; a line from the server's keeping may belong earlier
     local at = #items + 1
     while at > 1 and items[at - 1].t > item.t do at = at - 1 end
     table.insert(items, at, item)
-    while #items > KEEP do table.remove(items, 1) end
+    while #items > (t.kind == "guild" and GUILD_MOST or KEEP) do table.remove(items, 1) end
     if not quiet and not isActive(t) then t.unread = (t.unread or 0) + 1 end
     dirty = true
     return item
@@ -268,7 +274,7 @@ end
 onEvent.GUILD_ROSTER_UPDATE = function() readRoster(); refreshList(); G.refresh() end
 onEvent.PLAYER_GUILD_UPDATE = function() guildThread(); dirty = true end
 
--- Who is who (E), and guild lines this account missed (O).
+-- Who is who (E).
 G.handlers.E = function(f)
     local names = {}
     for n in string.gmatch(f[3] or "", "[^,]+") do table.insert(names, n) end
@@ -281,21 +287,62 @@ G.handlers.E = function(f)
     dirty = true
 end
 
-local missed = ""
-G.handlers.O = function(f)
-    local at, who, more = tonumber(f[2]), f[3], f[4]
-    missed = missed .. (f[5] or "")
-    if more == "1" then return end
-    local text = missed
-    missed = ""
-    if not at or not who then return end
-    local t = guildThread(true)
-    -- seen it already (both clocks are close, not equal)
-    for i = #t.items, math.max(1, #t.items - 100), -1 do
-        local item = t.items[i]
-        if item.who == who and item.text == text and math.abs(item.t - at) < 120 then return end
+-- Guild history: O <id> <unix> <name> <flags> <text>, then O end <lines> <before>.
+local part, asking, allRead, fresh = "", nil, false, false
+local started = time()
+
+local function askGuild(before)
+    asking = GetTime()
+    SendAddonMessage(G.PREFIX, "O\t" .. before, "WHISPER", UnitName("player"))
+end
+
+local function olderGuild(t)
+    if t.kind ~= "guild" or allRead or (asking and GetTime() - asking < 10) then return end
+    local first
+    for _, item in ipairs(t.items) do
+        if item.id and (not first or item.id < first) then first = item.id end
     end
-    add(t, { who = who, text = text, t = at }, store().mine[who])
+    if first then askGuild(first) end
+end
+
+G.handlers.O = function(f)
+    if f[2] == "end" then
+        asking = nil
+        local lines, before = tonumber(f[3]) or 0, tonumber(f[4]) or 0
+        allRead = lines < GUILD_PAGE
+        if before > 0 then
+            shownLines = shownLines + lines
+            G.keepBottom = true         -- stay at the line being read
+        end
+        fresh = false
+        dirty = true
+        return
+    end
+    local id, at, who, flags = tonumber(f[2]), tonumber(f[3]), f[4], f[5] or ""
+    part = part .. (f[6] or "")
+    if string.find(flags, "m", 1, true) then return end
+    local text = part
+    part = ""
+    if not id or not at or not who then return end
+    local t = guildThread(true)
+    if fresh then
+        -- the newest page: what was stored here makes way, but for lines heard
+        -- since the start and the achievements, which the server does not keep
+        fresh = false
+        for i = #t.items, 1, -1 do
+            if not t.items[i].sys and t.items[i].t < started then table.remove(t.items, i) end
+        end
+    end
+    for i = #t.items, 1, -1 do
+        local item = t.items[i]
+        if item.id == id then return end
+        -- heard live, without its number (both clocks are close, not equal)
+        if not item.id and item.who == who and item.text == text and math.abs(item.t - at) < 120 then
+            item.id = id
+            return
+        end
+    end
+    add(t, { who = who, text = text, t = at, id = id }, store().mine[who] or not string.find(flags, "n", 1, true))
 end
 
 -- Lines out -----------------------------------------------------------------------
@@ -870,8 +917,10 @@ scroll:SetScript("OnMouseWheel", function(_, d)
     place(position - d * 60)
     if d > 0 and position == 0 and G.active and shownLines < #G.active.items then
         shownLines = shownLines + PAGE
-        G.keepBottom = true         -- stay at the line being read
+        G.keepBottom = true
         draw()
+    elseif d > 0 and position == 0 and G.active then
+        olderGuild(G.active)
     end
 end)
 
@@ -1002,10 +1051,12 @@ tabMenu = function(t, settings)
         table.insert(items, { text = "Claude also in the normal chat", checked = not store().quiet,
             func = function() store().quiet = not store().quiet end })
     end
-    table.insert(items, { text = "Clear this conversation...", notCheckable = true, func = function()
-        local d = StaticPopup_Show("GUIDE_CLEAR_CHAT", t.kind == "guild" and "the guild" or threadName(t))
-        if d then d.data = t end
-    end })
+    if t.kind ~= "guild" then       -- the guild's is everyone's, and the server's
+        table.insert(items, { text = "Clear this conversation...", notCheckable = true, func = function()
+            local d = StaticPopup_Show("GUIDE_CLEAR_CHAT", threadName(t))
+            if d then d.data = t end
+        end })
+    end
     table.insert(items, { text = CANCEL, notCheckable = true, func = function() CloseDropDownMenus() end })
     EasyMenu(items, menu, "cursor", 0, 0, "MENU")
 end
@@ -1022,10 +1073,20 @@ ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER_INFORM", quietFilter)
 local events = CreateFrame("Frame")
 for e in pairs(onEvent) do events:RegisterEvent(e) end
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(_, event, ...)
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:SetScript("OnEvent", function(self, event, ...)
+    if event == "PLAYER_ENTERING_WORLD" then
+        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        fresh = true
+        askGuild(0)
+        return
+    end
     if event ~= "PLAYER_LOGIN" then onEvent[event](...); return end
     local s = store()
     s.mine[UnitName("player")] = true
+    for _, t in ipairs(s.threads) do
+        while #t.items > KEEP do table.remove(t.items, 1) end
+    end
     -- what the old panel kept
     if not s.notesMoved then
         s.notesMoved = true

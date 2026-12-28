@@ -82,16 +82,37 @@ ok(#p.items == 2 and p.unread == 2 and not thread("person", "Sigrid"), "Sigrid a
 ok(thread("person", "Wera"), "a tab for everyone in the guild")
 tick()
 
--- guild: live, missed, no doubles, own alt is me
+-- guild: the server's page replaces what was stored, live lines get their number
+local addon = {}
+SendAddonMessage = function(_, m) table.insert(addon, m) end
+local g0 = { kind = "guild", guild = "Tomtar & Troll", unread = 0, items = { { who = "Wera", text = "stale", t = now - 9000, id = 3 } } }
+for i, t in ipairs(GuideDB.chat.threads) do if t.kind == "guild" then table.remove(GuideDB.chat.threads, i) break end end
+table.insert(GuideDB.chat.threads, g0)
+events({ UnregisterEvent = function() end }, "PLAYER_ENTERING_WORLD")
+ok(addon[1] == "O\t0", "asks for the newest page")
 events(nil, "CHAT_MSG_GUILD", "hello", "Tigge")
-G.handlers.O({ "O", tostring(now + 5), "Tigge", "0", "hello" })
-G.handlers.O({ "O", tostring(now - 500), "Wera", "1", "first " }); G.handlers.O({ "O", tostring(now - 500), "Wera", "0", "half" })
+local O = function(...) G.handlers.O({ "O", ... }) end
+O("100", tostring(now - 500), "Wera", "nm", "first "); O("100", tostring(now - 500), "Wera", "n", "half")
+O("101", tostring(now + 5), "Tigge", "", "hello"); O("102", tostring(now + 6), "Tigge", "", "hello")
+O("end", "60", "0")
 local g = thread("guild")
-ok(#g.items == 2 and g.items[1].text == "first half" and g.items[2].text == "hello", "missed lines, in order, once")
+ok(#g.items == 3 and g.items[1].text == "first half" and g.items[2].id == 101 and g.items[3].id == 102, "page in order, live line once, a repeat kept")
+ok(g.unread == 2, "news counts as unread")
+tick()
+for _, f in ipairs(frames) do if f.thread == g then f.scripts.OnClick(f, "LeftButton") end end
+tick(); clock = clock + 20
+for _, f in ipairs(frames) do if f.kind == "ScrollFrame" then f.scripts.OnMouseWheel(f, 1) end end
+ok(addon[#addon] == "O\t100", "the top asks for older lines")
+O("99", tostring(now - 90000), "Wera", "", "older"); O("end", "1", "100"); tick()
+ok(g.items[1].text == "older" and g.unread == 0 and visible("older"), "older lines in front, not news")
+clock = clock + 20
+for _, f in ipairs(frames) do if f.kind == "ScrollFrame" then f.scripts.OnMouseWheel(f, 1) end end
+ok(#addon == 2, "a short page was the last")
+for _, f in ipairs(frames) do if f.thread == claude then f.scripts.OnClick(f, "LeftButton") end end
 events(nil, "CHAT_MSG_GUILD", "mine", "Norim")
-ok(g.unread == 2, "own characters' lines are not unread")
+ok(g.unread == 0, "own characters' lines are not unread")
 events(nil, "CHAT_MSG_GUILD_ACHIEVEMENT", "%s has earned it", "Wera")
-ok(g.items[4].text == "Wera has earned it", "achievement line")
+ok(g.items[#g.items].text == "Wera has earned it", "achievement line")
 
 -- writing
 local link = "|cffffffff|Hitem:11951:0:0:0:0:0:0:0:60|h[Whipper Root Tuber]|h|r"
@@ -120,6 +141,6 @@ G.parcels[1] = nil; G.parcelsChanged(); tick()
 ok(visible("You took Tuber"), "taking it leaves a line")
 me = "Norim"; events(nil, "PLAYER_LOGIN"); events(nil, "CHAT_MSG_WHISPER", "Hi Norim. /Claude", "Claude"); tick()
 ok(visible("as Norim") and visible("One two."), "one conversation across characters")
-for i = 1, 500 do events(nil, "CHAT_MSG_GUILD", "l" .. i, "Tigge") end; tick()
-ok(#g.items == 400, "a conversation keeps 400 lines")
+for i = 1, 500 do events(nil, "CHAT_MSG_WHISPER", "l" .. i, "Tigge") end; tick()
+ok(#p.items == 400, "a conversation keeps 400 lines")
 print(n .. " checks passed")

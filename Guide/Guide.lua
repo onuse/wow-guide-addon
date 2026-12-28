@@ -41,7 +41,8 @@ Wire format (prefix "Guide", tab-separated):
   B <id>:<item>:<count>;...  parcels waiting for you (at most 3); empty = none
   T <text>           test
   E <me|other> <name>,...   one person's guild characters (Chat.lua)
-  O <unix> <name> <0|1> <text>   a guild line you missed (Chat.lua); 1 = goes on
+  O <id> <unix> <name> <flags> <text>, O end <lines> <before>
+                     a page of the guild's chat, kept by the server (Chat.lua)
   U <version> <note> a newer Guide is out: the chat window and chat say so
   Q                  say hello again
   M <text>           a one-off line for chat (a /way the server could not place)
@@ -52,6 +53,7 @@ Wire format (prefix "Guide", tab-separated):
                      Into the Breach): hide the XP bar and rested tick
 
 And back, to the server:
+  O <before>         a page of the guild's chat before this line; 0 = newest
   B <id>             take this parcel into your bags (the chat window's Take buttons)
   W <zone> <x> <y> <label>   /way (zone empty = the one you are in)
   S                  /way reset, /guide stop
