@@ -1152,6 +1152,11 @@ comeBack = function()
     end
 end
 
+-- The line on the game's Key Bindings page (Bindings.xml). It has no key of
+-- its own: G and the rest are taken, and nobody's keys are ours to change.
+BINDING_HEADER_GUIDE = "Guide"
+BINDING_NAME_GUIDE_TOGGLE = "Open or close Guide"
+
 G.toggle = function()
     if win:IsShown() then win:Hide(); closed() else hiddenAt = nil; win:Show() end
 end

@@ -189,4 +189,11 @@ G.toggle(); G.toggle(); clock = clock + 1; tick(); ok(not GuidePanel.shown, "the
 -- an answer that came as a note too
 events(nil, "CHAT_MSG_WHISPER", "Twice. /Claude", "Claude"); local many = #claude.items
 G.note(os.date("%d/%m %H:%M", claude.items[many].t), "Twice. /Claude"); ok(#claude.items == many, "not shown twice")
+-- the key binding: what Bindings.xml runs, and its two names
+local xml = io.open("Guide/Bindings.xml"):read("*a")
+local name, head, body = xml:match('name="([%w_]+)" header="([%w_]+)">(.-)</Binding>')
+ok(_G["BINDING_NAME_" .. name] and _G["BINDING_HEADER_" .. head], "the binding has its names")
+local before = GuidePanel.shown and true or false
+assert(loadstring(body))(); clock = clock + 1; tick(); ok((GuidePanel.shown and true or false) ~= before, "the key opens or closes")
+assert(loadstring(body))(); clock = clock + 1; tick(); ok((GuidePanel.shown and true or false) == before, "and back")
 print(n .. " checks passed")

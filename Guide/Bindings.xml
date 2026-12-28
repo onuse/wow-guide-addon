@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="GUIDE_TOGGLE" header="GUIDE">
+		GuideCore.toggle()
+	</Binding>
+</Bindings>
