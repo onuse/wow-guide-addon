@@ -590,13 +590,13 @@ win:SetScript("OnDragStop", savePlace)
 
 -- The tabs, along the top (Jonas, 2026-12-28: "we will never have many of them
 -- anyway. So Claude, Guild, and then any personal chats?")
-local TAB_H = 30
+local TAB_H = 26
 local tabs = CreateFrame("Frame", nil, win)
-tabs:SetPoint("TOPLEFT", 22, -18); tabs:SetPoint("TOPRIGHT", -72, -18); tabs:SetHeight(TAB_H)
+tabs:SetPoint("TOPLEFT", 22, -19); tabs:SetPoint("TOPRIGHT", -72, -19); tabs:SetHeight(TAB_H)
 local divider = win:CreateTexture(nil, "BORDER")
 divider:SetTexture(C.gold[1], C.gold[2], C.gold[3], 0.35)
 divider:SetHeight(1)
-divider:SetPoint("TOPLEFT", 14, -52); divider:SetPoint("TOPRIGHT", -14, -52)
+divider:SetPoint("TOPLEFT", 14, -50); divider:SetPoint("TOPRIGHT", -14, -50)
 
 local rows = {}
 local select, tabMenu, peopleMenu
@@ -608,16 +608,16 @@ local function row(i)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.paint = box(b, "bubble", 7, 0.375)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetWidth(20); b.icon:SetHeight(20); b.icon:SetPoint("LEFT", 7, 0)
+    b.icon:SetWidth(20); b.icon:SetHeight(20); b.icon:SetPoint("LEFT", 5, 0)
     b.dot = b:CreateTexture(nil, "OVERLAY")
     b.dot:SetTexture(ART .. "dot"); b.dot:SetWidth(8); b.dot:SetHeight(8)
     b.dot:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 3, -3)
     b.dot:SetVertexColor(unpack(C.green))
     b.name = text(b, 15, C.text)
-    b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+    b.name:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
     b.badge = b:CreateTexture(nil, "ARTWORK")
     b.badge:SetTexture(ART .. "dot"); b.badge:SetWidth(19); b.badge:SetHeight(19)
-    b.badge:SetPoint("RIGHT", -5, 0); b.badge:SetVertexColor(unpack(C.gold))
+    b.badge:SetPoint("RIGHT", -4, 0); b.badge:SetVertexColor(unpack(C.gold))
     b.count = text(b, 12, { 0.08, 0.07, 0.04 })
     b.count:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b:SetScript("OnEnter", function(self)
@@ -698,14 +698,14 @@ refreshList = function()
         local extra = 0
         if (t.unread or 0) > 0 then
             b.count:SetText(t.unread > 99 and "99" or t.unread); b.badge:Show(); b.count:Show()
-            extra = 23
+            extra = 20
         else
             b.badge:Hide(); b.count:Hide()
         end
         b.paint(G.active == t and C.mine or C.bar, G.active == t and 0.8 or 0)
         local c = G.active == t and C.pale or (t.kind ~= "person" or on or (t.unread or 0) > 0) and C.text or C.dim
         b.name:SetTextColor(c[1], c[2], c[3])
-        widths[i] = { math.ceil(b.name:GetStringWidth()) + 43 + extra, 34 + extra }
+        widths[i] = { math.ceil(b.name:GetStringWidth()) + 37 + extra, 30 + extra }
         total = total + widths[i][1] + 3
     end
     -- too narrow for all the names: people show as their class icon, last ones first
@@ -733,13 +733,13 @@ end
 
 -- Below: a line about who it is, the guidance bar, the messages, the writing line
 local pane = CreateFrame("Frame", nil, win)
-pane:SetPoint("TOPLEFT", 22, -58); pane:SetPoint("BOTTOMRIGHT", -20, 20)
+pane:SetPoint("TOPLEFT", 22, -56); pane:SetPoint("BOTTOMRIGHT", -20, 20)
 
 local status = text(pane, 13, C.dim)
 status:SetPoint("TOPLEFT", 2, 0); status:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
 
 local closeButton = glyph(win, "close", CLOSE, function() G.toggle() end)
-closeButton:SetPoint("TOPRIGHT", -22, -23)
+closeButton:SetPoint("TOPRIGHT", -22, -22)
 local gearButton = glyph(win, "gear", "Settings", function() tabMenu(G.active, true) end)
 gearButton:SetPoint("RIGHT", closeButton, "LEFT", -4, 0)
 
