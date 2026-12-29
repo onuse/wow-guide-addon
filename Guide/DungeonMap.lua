@@ -196,8 +196,6 @@ end
 G.tooltip = TT
 G.guideToBoss = guideToBoss
 G.mapNow = function() return curMap end
--- the top of the floor picker on the screen, in pixels, or nil without one
-G.stackTop = function() return stack:IsShown() and stack:GetTop() and stack:GetTop() * stack:GetEffectiveScale() end
 -- the boss on this dungeon's map whose name is in `title` ("4. Warchief Rend Blackhand and Gyth")
 G.mapBoss = function(title)
     for _, bo in ipairs(MAPS[curMap] and MAPS[curMap].bosses or {}) do
@@ -302,6 +300,8 @@ end
 local stack = CreateFrame("Frame", nil, overlay)
 stack:SetFrameLevel(overlay:GetFrameLevel() + 25)
 stack:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -14, 14)
+-- the top of the floor picker on the screen, in pixels, or nil without one
+G.stackTop = function() return stack:IsShown() and stack:GetTop() and stack:GetTop() * stack:GetEffectiveScale() end
 local slabs = {}
 local CW, RH, SHEAR, GAP = 4, 1.7, 2.2, 30    -- cell width, row height, shift per row, slab spacing
 
