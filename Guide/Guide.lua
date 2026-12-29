@@ -47,6 +47,7 @@ Wire format (prefix "Guide", tab-separated):
                      whispers kept by the server (Chat.lua)
   U <version> <note> a newer Guide is out: the chat window and chat say so
   Q                  say hello again
+  J ...              the dungeon guides, both ways (Pages.lua)
   M <text>           a one-off line for chat (a /way the server could not place)
   F <query>          Point me to: the answers to this search follow
   L <token> <label> <detail>
@@ -76,6 +77,7 @@ And back, to the server:
 /guide arrow    big arrow on/off
 /guide lock     lock or unlock the big arrow's position
 /guide log      print the last raw messages (testing)
+/guide pages    the dungeon guides (Pages.lua)
 /guide gather <what>   lead me from node to node: part of a name (copper,
                        peacebloom), or ore, or herbs - everything your skill
                        can gather here. Works with Claude offline.
@@ -88,7 +90,7 @@ And back, to the server:
 local PREFIX, TRUSTED = "Guide", "Claude"
 -- Here, not only in the .toc: the client reads a .toc once, at start, so after
 -- a /reload over new files GetAddOnMetadata would still give the old version.
-local VERSION = "0.10.1"
+local VERSION = "0.11.0"
 local STALE = 5          -- seconds without an A message before guidance lapses
 
 GuideDB = GuideDB or {}
@@ -418,6 +420,7 @@ local function menuItems()
     return {
         { text = "Guide " .. VERSION, isTitle = true, notCheckable = true },
         { text = "Chat window", notCheckable = true, func = togglePanel },
+        { text = "Dungeon guides", notCheckable = true, func = function() GuideCore.togglePages() end },
         { text = "Point me to...", notCheckable = true, func = findOpen },
         -- the same as /way reset (Jonas, 2026-10-11: "an ability to Clear target")
         { text = "Stop guiding", notCheckable = true, disabled = not guiding(),
@@ -769,7 +772,7 @@ events:SetScript("OnEvent", function(self, event, prefix, msg, channel, sender)
         return
     end
     if prefix ~= PREFIX or channel ~= "WHISPER" or sender ~= TRUSTED then return end
-    remember(msg)
+    if string.sub(msg, 1, 2) ~= "J\t" then remember(msg) end      -- a guide's text would fill the log
     local f = split(msg)
     local h = handlers[f[1]]
     if h then h(f) end
@@ -889,6 +892,8 @@ SlashCmdList["GUIDE"] = function(arg)
     elseif string.match(arg, "^find") or string.match(arg, "^to%s") then
         local what = string.match(arg, "^%S+%s*(.*)$")
         if what == "" then findOpen() else findAsk(what) end
+    elseif arg == "pages" then
+        GuideCore.togglePages()
     elseif arg == "map" then
         say(GuideCore.mapStatus and GuideCore.mapStatus() or "no dungeon maps loaded.")
     elseif arg == "stop" then

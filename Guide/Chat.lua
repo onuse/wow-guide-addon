@@ -565,6 +565,10 @@ local function setIcon(tex, t)
     end
 end
 
+-- For Pages.lua: one look for both windows.
+G.ui = { C = C, FONT = FONT, box = box, text = text, textButton = textButton, glyph = glyph,
+         height = function(fs) return fs.GetStringHeight and fs:GetStringHeight() or fs:GetHeight() end }
+
 -- The window -------------------------------------------------------------------------
 
 win = CreateFrame("Frame", "GuidePanel", UIParent)

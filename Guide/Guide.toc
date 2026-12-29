@@ -1,8 +1,8 @@
 ## Interface: 30300
 ## Title: Guide
-## Notes: Directions and notes from Claude: an arrow (compass outdoors, corridors in dungeons), a minimap compass, a chat window for Claude and the guild, and maps of the old dungeons.
+## Notes: Directions and notes from Claude: an arrow (compass outdoors, corridors in dungeons), a minimap compass, a chat window for Claude and the guild, maps of the old dungeons, and guides to them.
 ## Author: Claude (for Jonas's realm)
-## Version: 0.10.1
+## Version: 0.11.0
 ## SavedVariables: GuideDB
 ## OptionalDeps: TomTom
 
@@ -10,3 +10,4 @@ DungeonMaps.lua
 Guide.lua
 DungeonMap.lua
 Chat.lua
+Pages.lua

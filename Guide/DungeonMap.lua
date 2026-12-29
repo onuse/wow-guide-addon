@@ -19,6 +19,8 @@ On the map:
   - click anywhere on the ground: the arrow leads you there, through the
     corridors. Click a boss: the arrow leads to it. Right-click: the zone
     outside the dungeon; a button at the top brings the dungeon back.
+  - "Dungeon guide" under the name, when the realm has a guide for this
+    dungeon: opens it beside the map (Pages.lua).
   - where the dungeon has floors on top of each other, a stack of slabs in
     the corner, each one the floor's own shape. Yours pulses. Hover a slab
     to look at that floor; click it to keep it; click yours to go back.
@@ -187,6 +189,20 @@ local hovered                -- spawn id of the boss under the cursor in the lis
 local function guideToBoss(self)
     send(string.format("V\t%d\t%.1f\t%.1f\t%.1f\t%s", curMap, self.x, self.y, self.z, self.name))
     G.say("arrow set: " .. self.name .. ".")
+    if G.bossClicked then G.bossClicked(self.name) end      -- its page, when the guide is open
+end
+
+-- For the guide's pages (Pages.lua)
+G.tooltip = TT
+G.guideToBoss = guideToBoss
+G.mapNow = function() return curMap end
+-- the boss on this dungeon's map whose name is in `title` ("4. Warchief Rend Blackhand and Gyth")
+G.mapBoss = function(title)
+    for _, bo in ipairs(MAPS[curMap] and MAPS[curMap].bosses or {}) do
+        if string.find(title, bo[2], 1, true) then
+            return { name = bo[2], x = bo[3], y = bo[4], z = bo[5], dead = dead[bo[7]] }
+        end
+    end
 end
 
 local function bossButton(i)
