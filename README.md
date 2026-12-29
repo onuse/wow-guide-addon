@@ -15,7 +15,8 @@ other. Click the ground or a boss and the arrow leads you there.
 
 The realm's own dungeon guides can be read there too: "Dungeon guide" on that
 map, or `/guide pages`. The text comes from the realm and is kept until it
-changes.
+changes. "Keep on screen" on a boss's page leaves a small card with only the
+short version and the line for your class; it turns to the boss you target.
 
 Guide only listens to messages from Claude on its own realm. On any other
 server it does nothing.

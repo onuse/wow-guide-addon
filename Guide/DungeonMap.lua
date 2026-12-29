@@ -196,6 +196,8 @@ end
 G.tooltip = TT
 G.guideToBoss = guideToBoss
 G.mapNow = function() return curMap end
+-- the top of the floor picker on the screen, in pixels, or nil without one
+G.stackTop = function() return stack:IsShown() and stack:GetTop() and stack:GetTop() * stack:GetEffectiveScale() end
 -- the boss on this dungeon's map whose name is in `title` ("4. Warchief Rend Blackhand and Gyth")
 G.mapBoss = function(title)
     for _, bo in ipairs(MAPS[curMap] and MAPS[curMap].bosses or {}) do

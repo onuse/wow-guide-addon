@@ -11,6 +11,11 @@ Where it is: beside the dungeon map (the "Dungeon guide" button under the map's
 name), from the minimap button's menu, or /guide pages. With the panel open, a
 click on a boss on the map also opens that boss's page.
 
+And the card (Jonas, the same day: "a 'for dummies' section ... shorter and
+fitting to have on screen"): "Keep on screen" on a boss's page leaves a small
+see-through card with only the "In short" lines and the one for your class. It
+shows in that dungeon only, and turns to a boss when you target it.
+
 Your own class comes first in what each role does, quests are those your side
 and class can take, and each says how far you are.
 
@@ -47,7 +52,7 @@ local win, dirty
 local slug, key = nil, "before"     -- the guide and the page of it
 local parsed = {}                   -- slug -> { ver, pages (in order), by key }
 local offsets = {}                  -- slug .. key -> how far it was scrolled
-local open = {}                     -- quests unfolded, by ids
+local open = {}                     -- folds the reader has turned: id -> true (open) / false
 local viaMap = false                -- opened from the map: closes with it
 
 local function listed(s)
@@ -74,7 +79,7 @@ local function guide(s)
     for _, rec in ipairs(splitOn(kept.body, "^")) do
         local f = splitOn(rec, "~")
         if f[1] == "P" then
-            page = { key = f[2], title = f[3], recs = {} }
+            page = { key = f[2], title = f[3], recs = {}, x = tonumber(f[4]), y = tonumber(f[5]), z = tonumber(f[6]) }
             table.insert(p.pages, page)
             p.by[f[2]] = page
         elseif page then
@@ -197,17 +202,28 @@ win:Hide()
 tinsert(UISpecialFrames, "GuidePages")          -- Escape closes it
 U.box(win, "frame", 40, 0.3125)({ 1, 1, 1 })
 
+-- Where it was dragged to, apart for the small map, the full-screen map and
+-- no map: the left and top edge, counted from the screen's bottom left.
 local onMap = false
-win:SetScript("OnDragStart", function(self) if not onMap then self:StartMoving() end end)
-win:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    if onMap then return end
-    local p, _, rp, x, y = self:GetPoint()
-    store().place = { p, rp, x, y }
-end)
+local function mode()
+    if not onMap then return "own" end
+    return WorldMapFrame:GetWidth() * WorldMapFrame:GetEffectiveScale() > 0.9 * GetScreenWidth() * UIParent:GetEffectiveScale()
+        and "full" or "small"
+end
+local function startMoving() win:StartMoving() end
+local function stopMoving()
+    win:StopMovingOrSizing()
+    local d = store()
+    d.places = d.places or {}
+    d.places[mode()] = { win:GetLeft(), win:GetTop() }
+end
+win:SetScript("OnDragStart", startMoving)
+win:SetScript("OnDragStop", stopMoving)
 
 local heading = CreateFrame("Button", nil, win)
 heading:SetPoint("TOPLEFT", 20, -14); heading:SetPoint("TOPRIGHT", -44, -14); heading:SetHeight(20)
+heading:RegisterForDrag("LeftButton")
+heading:SetScript("OnDragStart", startMoving); heading:SetScript("OnDragStop", stopMoving)
 heading.text = text(heading, 16, C.pale, STANDARD_TEXT_FONT)
 heading.text:SetPoint("LEFT", 0, 0); heading.text:SetPoint("RIGHT", 0, 0)
 local close = U.glyph(win, "close", CLOSE, function() win:Hide() end)
@@ -237,8 +253,9 @@ rule:SetPoint("TOPLEFT", 14, -61); rule:SetPoint("TOPRIGHT", -14, -61)
 local before = U.textButton(win, "<", 30, 22, function() show(slug, win.prevKey) end)
 local after = U.textButton(win, ">", 30, 22, function() show(slug, win.nextKey) end)
 local way = U.textButton(win, "Show the way", 116, 22, function() if win.boss then G.guideToBoss(win.boss) end end)
+local pin = U.textButton(win, "Keep on screen", 124, 22, function() G.card(slug, key) end)
 before:SetPoint("BOTTOMLEFT", 16, 14); after:SetPoint("LEFT", before, "RIGHT", 6, 0)
-way:SetPoint("BOTTOMRIGHT", -16, 14)
+way:SetPoint("BOTTOMRIGHT", -16, 14); pin:SetPoint("RIGHT", way, "LEFT", -6, 0)
 
 local scroll = CreateFrame("ScrollFrame", nil, win)
 scroll:SetPoint("TOPLEFT", 18, -68); scroll:SetPoint("BOTTOMRIGHT", -20, 16)
@@ -346,7 +363,16 @@ end
 local draw = {}
 local size = 15
 
-draw.H = function(f) put(row(), f[2], 2, 12, size + 1, C.gold) end
+local function fold(id, starts, s, indent, gap, sz, color)
+    local on = open[id]
+    if on == nil then on = starts end
+    local b = row()
+    b.mark:SetText(on and "-" or "+")
+    b.click = function() open[id] = not on; dirty = true end
+    put(b, s, indent, gap, sz, color)
+    return on
+end
+
 draw.T = function(f, inset) put(row(), marks(f[2]), inset + 2, 3, size, C.text) end
 draw.U = function(f, inset)
     local b = row(); b.mark:SetText("-")
@@ -355,10 +381,11 @@ end
 draw.N = function(f, inset)
     put(row(), PALE .. marks(f[2]) .. ((f[3] or "") ~= "" and ".|r " .. marks(f[3]) or "|r"), inset + 2, 5, size, C.text)
 end
-draw.C = function(f)
-    local c = RAID_CLASS_COLORS[f[3]]
-    put(row(), f[2], 2, 8, size, c and { c.r, c.g, c.b } or C.pale)
+local function roleColor(class)
+    local c = RAID_CLASS_COLORS[class]
+    return c and { c.r, c.g, c.b } or C.pale
 end
+draw.C = function(f, inset) put(row(), f[2], inset + 2, 8, size, roleColor(f[3])) end
 draw.I = function(f, inset)
     local b = row()
     b.item = f[2]
@@ -420,19 +447,53 @@ local function drawQuests(recs)
             mine = (f[6] == "both" or f[6] == side) and (f[7] == "" or string.find("," .. f[7] .. ",", "," .. class .. ",", 1, true))
             if mine then
                 n = n + 1
-                local ids = f[2]
-                shown = open[ids]
-                local b = row()
-                b.mark:SetText(shown and "-" or "+")
-                b.click = function() open[ids] = not open[ids] or nil; dirty = true end
-                local state = questState(ids, f[3])
-                put(b, PALE .. f[4] .. "|r  " .. DIM .. "level " .. f[5] .. "|r" .. (state and "\n" .. state or ""), 18, 7, size, C.text)
+                local state = questState(f[2], f[3])
+                shown = fold(f[2], false, PALE .. f[4] .. "|r  " .. DIM .. "level " .. f[5] .. "|r"
+                    .. (state and "\n" .. state or ""), 18, 7, size, C.text)
             end
         elseif mine and shown then
             draw[f[1]](f, 16)
         end
     end
     if n == 0 then put(row(), "No quests here for your side and class.", 2, 6, size, C.dim) end
+end
+
+-- The lines for your class, in a boss's "In short" (one for each role it has).
+local function yourLines(recs)
+    local _, class = UnitClass("player")
+    local out = {}
+    for _, f in ipairs(recs) do
+        if f[1] == "C" and f[3] == class and (f[4] or "") ~= "" then table.insert(out, { f[2], f[4], roleColor(class) }) end
+    end
+    return out
+end
+
+-- Sections (H), points folded inside them (F), and what is in both.
+local function drawSections(p)
+    local recs = mineFirst(p.recs)
+    local shown, inner, inShort = true, true, false
+    local function yours()
+        if not inShort then return end
+        inShort = false
+        for _, l in ipairs(yourLines(recs)) do put(row(), hex(l[3]) .. l[1] .. ":|r " .. marks(l[2]), 16, 5, size, C.text) end
+    end
+    for _, f in ipairs(recs) do
+        if f[1] == "H" then
+            yours()
+            inner, inShort = true, f[2] == "In short"
+            if inShort then
+                shown = true
+                put(row(), f[2], 2, 10, size + 1, C.gold)
+            else
+                shown = fold(p.key .. "/" .. f[2], f[3] == "1", f[2], 16, 9, size + 1, C.gold)
+            end
+        elseif f[1] == "F" then
+            if shown then inner = fold(p.key .. "/F/" .. f[2], false, PALE .. f[2] .. "|r", 30, 4, size, C.text) end
+        elseif shown and inner and draw[f[1]] then
+            draw[f[1]](f, 14)
+        end
+    end
+    yours()
 end
 
 local function drawGuides()
@@ -450,7 +511,6 @@ local function render()
     local g, e = guide(slug), slug and listed(slug)
     local many = #store().list > 1
     heading.text:SetText(key == "guides" and "Dungeon guides" or (many and "< " or "") .. (e and e.title or "Dungeon guides"))
-    if many then heading:Enable() else heading:Disable() end
     local boss = string.sub(key, 1, 1) == "b" and tonumber(string.sub(key, 2)) and key
     for i, t in ipairs(TABS) do
         local b = tabButtons[i]
@@ -479,9 +539,15 @@ local function render()
                     win.prevKey, win.nextKey = isBoss(g.pages[i - 1]), isBoss(g.pages[i + 1])
                 end
             end
-            win.boss = G.mapBoss and G.mapBoss(p.title)
+            if p.x and G.mapNow and e and G.mapNow() == e.map then
+                win.boss = { name = string.gsub(p.title, "^%d+%. ", ""), x = p.x, y = p.y, z = p.z }
+            end
         end
-        for _, f in ipairs(mineFirst(p.recs)) do if draw[f[1]] then draw[f[1]](f, 0) end end
+        if key == "bosses" then
+            for _, f in ipairs(p.recs) do if draw[f[1]] then draw[f[1]](f, 0) end end
+        else
+            drawSections(p)
+        end
     end
     for i = used + 1, #rows do rows[i]:Hide() end
     if boss and p then
@@ -491,9 +557,12 @@ local function render()
         if win.prevKey then before:Enable() else before:Disable() end
         if win.nextKey then after:Enable() else after:Disable() end
         if win.boss then way:Show() else way:Hide() end
+        pin:ClearAllPoints()
+        if win.boss then pin:SetPoint("RIGHT", way, "LEFT", -6, 0) else pin:SetPoint("BOTTOMRIGHT", -16, 14) end
+        pin:Show()
     else
         scroll:SetPoint("BOTTOMRIGHT", -20, 16)
-        before:Hide(); after:Hide(); way:Hide()
+        before:Hide(); after:Hide(); way:Hide(); pin:Hide()
     end
     page:SetHeight(y + 10)
     scrollTo(offsets[where()] or 0)
@@ -506,7 +575,7 @@ show = function(s, k)
     dirty = true
     wantText()
 end
-heading:SetScript("OnClick", function() show(slug or "", "guides") end)
+heading:SetScript("OnClick", function() if #store().list > 1 then show(slug or "", "guides") end end)
 
 -- On the map or on its own ------------------------------------------------------------
 -- The full-screen map hides the whole interface, so while a dungeon map is up
@@ -516,24 +585,45 @@ heading:SetScript("OnClick", function() show(slug or "", "guides") end)
 local overlay = GuideDungeonOverlay
 local button
 
+-- In screen pixels throughout: the map, its picture and the panel each have a
+-- scale of their own.
+local function place()
+    local s = win:GetEffectiveScale()
+    local where = mode()
+    local tall = 500
+    local own = store().places and store().places[where]
+    local left, top
+    if onMap then
+        local os, ms = overlay:GetEffectiveScale(), WorldMapFrame:GetEffectiveScale()
+        local screen = GetScreenWidth() * UIParent:GetEffectiveScale()
+        top = overlay:GetTop() * os - 6
+        if where == "full" then
+            -- the right edge of the screen: beside the map on a wide one,
+            -- and above the floor picker
+            left = screen - (win:GetWidth() + 6) * s
+            tall = (top - ((G.stackTop() or overlay:GetBottom() * os) + 8)) / s
+        else
+            local right = WorldMapFrame:GetRight() * ms
+            left = right + 4
+            if left + win:GetWidth() * s > screen then left = math.max(0, WorldMapFrame:GetLeft() * ms - win:GetWidth() * s - 4) end
+            tall = (top - 110) / s                  -- down to the action bars
+        end
+        tall = math.max(300, math.min(620, tall))
+        left, top = left / s, top / s
+    end
+    if own then left, top = own[1], own[2] end
+    win:SetHeight(tall)
+    win:ClearAllPoints()
+    if left then win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    else win:SetPoint("LEFT", UIParent, "LEFT", 60, 20) end
+end
+
+local placed                -- what it was last placed for
 local function attach()
     if onMap or not overlay or not overlay:IsShown() then return end
-    onMap = true
+    onMap, placed = true, nil
     win:SetParent(WorldMapFrame)
     win:SetFrameStrata("FULLSCREEN_DIALOG")
-    win:ClearAllPoints()
-    local s = win:GetEffectiveScale()
-    local os = overlay:GetEffectiveScale()
-    local right, left = (WorldMapFrame:GetRight() or 0) * WorldMapFrame:GetEffectiveScale(), (WorldMapFrame:GetLeft() or 0) * WorldMapFrame:GetEffectiveScale()
-    local screen, need = GetScreenWidth() * UIParent:GetEffectiveScale(), 404 * s
-    win:SetHeight(math.max(360, math.min(560, overlay:GetHeight() * os / s - 20)))
-    if screen - right >= need then
-        win:SetPoint("TOPLEFT", WorldMapFrame, "TOPRIGHT", 2, -8)
-    elseif left >= need then
-        win:SetPoint("TOPRIGHT", WorldMapFrame, "TOPLEFT", -2, -8)
-    else
-        win:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -10, -10)
-    end
 end
 
 local function detach()
@@ -542,10 +632,16 @@ local function detach()
     if viaMap then win:Hide(); viaMap = false end
     win:SetParent(UIParent)
     win:SetFrameStrata("MEDIUM")
-    win:SetHeight(500)
-    win:ClearAllPoints()
-    local p = store().place
-    if p then win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else win:SetPoint("LEFT", UIParent, "LEFT", 60, 20) end
+    place()
+end
+
+-- Every frame: the map changes size by closing and opening in one go, so what
+-- counts is whether it is up once that is over.
+local function follow()
+    if overlay and overlay:IsShown() then attach() else detach() end
+    if not onMap then return end
+    local now = table.concat({ mode(), overlay:GetWidth(), overlay:GetEffectiveScale(), G.stackTop() or 0 }, ":")
+    if now ~= placed then placed = now; place() end
 end
 
 G.togglePages = function(fromMap)
@@ -555,8 +651,8 @@ G.togglePages = function(fromMap)
         local e = forMap(G.mapNow())
         if e and e.slug ~= slug then slug, key = e.slug, "before" end
     end
-    attach()
     win:Show()
+    follow()
 end
 
 win:SetScript("OnShow", function()
@@ -576,8 +672,7 @@ if overlay then
     button:SetScript("OnClick", function() G.togglePages(true) end)
     button:Hide()
     G.pagesChanged = function() if forMap(G.mapNow()) then button:Show() else button:Hide() end end
-    overlay:HookScript("OnShow", function() wantList(); G.pagesChanged(); attach() end)
-    overlay:HookScript("OnHide", detach)
+    overlay:HookScript("OnShow", function() wantList(); G.pagesChanged() end)
 end
 
 -- A boss clicked on the map: its page too, if the panel is up.
@@ -590,9 +685,118 @@ G.bossClicked = function(name)
     end
 end
 
+-- The card ---------------------------------------------------------------------------------
+-- store().card = { slug, key, x, y (its left and top edge), off = closed }
+
+local card = CreateFrame("Frame", "GuideCard", UIParent)
+card:SetWidth(270); card:SetHeight(60)
+card:SetFrameStrata("LOW"); card:SetClampedToScreen(true)
+card:SetMovable(true); card:EnableMouse(true); card:RegisterForDrag("LeftButton")
+card:Hide()
+local back = card:CreateTexture(nil, "BACKGROUND")
+back:SetAllPoints(); back:SetTexture(0.03, 0.035, 0.05, 0.62)
+local edge = card:CreateTexture(nil, "BORDER")
+edge:SetTexture(C.gold[1], C.gold[2], C.gold[3], 0.8); edge:SetWidth(2)
+edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT")
+card.title = text(card, 15, C.pale, STANDARD_TEXT_FONT)
+card.title:SetPoint("TOPLEFT", 11, -8)
+local lines = {}
+
+local function turn(step)
+    local d = store().card
+    local g = d and guide(d.slug)
+    if not g then return end
+    for i, p in ipairs(g.pages) do
+        if p.key == d.key then
+            local q = g.pages[i + step]
+            if q and string.find(q.key, "^b%d") then d.key = q.key; G.cardDraw() end
+            return
+        end
+    end
+end
+local shut = U.glyph(card, "close", "Close the card", function() store().card.off = true; card:Hide() end)
+shut:SetPoint("TOPRIGHT", -4, -5)
+local onward = U.textButton(card, ">", 22, 18, function() turn(1) end)
+local backward = U.textButton(card, "<", 22, 18, function() turn(-1) end)
+onward:SetPoint("RIGHT", shut, "LEFT", -2, 0); backward:SetPoint("RIGHT", onward, "LEFT", -3, 0)
+card.title:SetPoint("RIGHT", backward, "LEFT", -4, 0)
+card:SetScript("OnDragStart", function(self) self:StartMoving() end)
+card:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    store().card.x, store().card.y = self:GetLeft(), self:GetTop()
+end)
+-- a click opens the whole page
+card:SetScript("OnMouseUp", function(_, which)
+    if which ~= "RightButton" then return end
+    show(store().card.slug, store().card.key)
+    win:Show()
+end)
+
+G.cardDraw = function()
+    local d = store().card
+    local e, g = d and listed(d.slug), d and guide(d.slug)
+    local p = g and g.by[d.key]
+    if not p or d.off or not e or not G.mapNow or G.mapNow() ~= e.map then card:Hide(); return end
+    card.title:SetText(p.title)
+    local at, n = 32, 0
+    local function line(s, color)
+        n = n + 1
+        local fs = lines[n]
+        if not fs then fs = text(card, 14, C.text); lines[n] = fs end
+        fs:SetFont(U.FONT, (G.db().chat or {}).size or 15)
+        fs:SetTextColor(color[1], color[2], color[3])
+        fs:SetWidth(250)
+        fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", 11, -at)
+        fs:SetText(s); fs:Show()
+        at = at + height(fs) + 4
+    end
+    local inShort = false
+    for _, f in ipairs(p.recs) do
+        if f[1] == "H" then inShort = f[2] == "In short" elseif inShort and f[1] == "U" then line(marks(f[2]), C.text) end
+    end
+    for _, l in ipairs(yourLines(p.recs)) do line(marks(l[2]), l[3]) end
+    for i = n + 1, #lines do lines[i]:Hide() end
+    card:SetHeight(at + 5)
+    card:Show()
+end
+
+G.cardWhere = function()
+    local d = store().card
+    card:ClearAllPoints()
+    if d and d.x then card:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", d.x, d.y)
+    else card:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
+    G.cardDraw()
+end
+
+G.card = function(s, k)
+    local d = store()
+    d.card = d.card or {}
+    d.card.slug, d.card.key, d.card.off = s, k, nil
+    G.cardWhere()
+end
+
+-- Targeting a boss of the guide turns the card to it.
+G.cardTarget = function(name)
+    local d = store().card
+    local g = name and d and not d.off and card:IsShown() and guide(d.slug)
+    if not g then return end
+    for _, p in ipairs(g.pages) do
+        if string.find(p.key, "^b%d") and string.find(p.title, name, 1, true) then
+            if p.key ~= d.key then d.key = p.key; G.cardDraw() end
+            return
+        end
+    end
+end
+
+-- Which dungeon you are in comes from the server a moment after the loading screen.
+local hereK = G.handlers.K
+G.handlers.K = function(f) if hereK then hereK(f) end; G.cardDraw() end
+
 local wide = 0
 local ticker = CreateFrame("Frame")
 ticker:SetScript("OnUpdate", function()
+    if not win:IsShown() then return end
+    follow()
     if not win:IsShown() then return end
     if askedAt and win.late ~= askedAt and GetTime() - askedAt > WAIT then win.late = askedAt; dirty = true end
     if scroll:GetWidth() ~= wide then wide = scroll:GetWidth(); dirty = true end
@@ -601,12 +805,15 @@ end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 ev:RegisterEvent("QUEST_LOG_UPDATE")
 ev:RegisterEvent("QUEST_QUERY_COMPLETE")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        local p = store().place
-        if p then win:ClearAllPoints(); win:SetPoint(p[1], UIParent, p[2], p[3], p[4]) end
+        place()
+        G.cardWhere()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        G.cardTarget(UnitName("target"))
     elseif event == "QUEST_QUERY_COMPLETE" then
         wipe(doneQuests)
         GetQuestsCompleted(doneQuests)

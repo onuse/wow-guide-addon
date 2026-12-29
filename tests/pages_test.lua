@@ -19,6 +19,8 @@ local function widget(kind, name)
         if k == "GetHeight" then return function(s) return s.h end end
         if k == "GetWidth" then return function(s) return s.w end end
         if k == "GetEffectiveScale" then return function() return 1 end end
+        if k == "GetTop" then return function() return 700 end end
+        if k == "GetBottom" then return function() return 100 end end
         if k == "GetRight" then return function() return 700 end end
         if k == "GetLeft" then return function() return 100 end end
         if k == "GetFrameLevel" then return function() return 1 end end
@@ -47,7 +49,7 @@ local sent, guided = {}, nil
 SendAddonMessage = function(_, m) table.insert(sent, m) end
 GuideDB = {}
 local function mk() local f = widget("font"); return f end
-GuideCore = { handlers = {}, PREFIX = "Guide", db = function() return GuideDB end, tooltip = function() return widget("tip") end,
+GuideCore = { stackTop = function() return 200 end, handlers = {}, PREFIX = "Guide", db = function() return GuideDB end, tooltip = function() return widget("tip") end,
     mapNow = function() return 229 end, guideToBoss = function(b) guided = b.name end,
     mapBoss = function(t) if t:find("The Beast", 1, true) then return { name = "The Beast", dead = true } end end,
     ui = { C = setmetatable({}, { __index = function() return { 1, 1, 1 } end }), FONT = "f", box = function() return function() end end,
@@ -86,8 +88,11 @@ G.togglePages(true); tick()
 ok(find("Fetching the guide"), "says it is fetching")
 answer(); tick()
 ok(GuideDB.pages.text.upper.body == body, "the text arrives whole")
-ok(find("Getting there") and find("Meeting Stone") and find("|cffffd100The Beast|r"), "the first page, names coloured")
 local function click(f) f.scripts.OnClick(f, "LeftButton"); tick() end
+ok(find("In short") and find("One of you needs the Seal") and find("Getting there") and not find("Meeting Stone"), "In short first, the rest folded")
+click(find("Getting there")); ok(find("Meeting Stone"), "a section unfolds")
+ok(find("Hall of Binding") and not find("The Incarcerators die first"), "the strategy's steps are folded")
+click(find("Hall of Binding")); ok(find("The Incarcerators die first").body.txt:find("|cffffd100Pyroguard Emberseer|r", 1, true), "a step unfolds, names coloured")
 local tab = {}
 for _, f in ipairs(frames) do if f.line and f.text then tab[f.text.txt] = f end end
 
@@ -103,8 +108,10 @@ click(find("Delivery to Ridgewell")); ok(find("Mayara Brightwing") and find("Swi
 click(tab["Bosses"])
 ok(find("The Beast|r").body.txt:find("defeated", 1, true) and find("Halls of Ascension"), "the boss list")
 click(find("The Beast|r"))
-ok(find("Drops") and find("Your group"), "a boss's page")
-local _, me = find("Rogue"); local _, tank = find("Tank")
+ok(find("Drops") and find("Clear the hall first.") and find("Rogue:|r A wall behind you too."), "a boss's page, and your own line")
+ok(not find("Terrifying Roar"), "the long texts are folded")
+click(find("What each of you does"))
+local _, me = find("You are inside Flamebreak."); local _, tank = find("Back to the wall, so that")
 ok(me and tank and me < tank, "your class first")
 for _, f in ipairs(frames) do if f.label == "Show the way" then ok(f.shown, "way shown"); click(f) end end
 ok(guided == "The Beast", "shows the way")
@@ -112,9 +119,19 @@ for _, f in ipairs(frames) do if f.label == ">" then click(f) end end
 ok(find("Lord Valthalak"), "the next boss")
 G.bossClicked("General Drakkisath"); tick(); ok(find("8. General Drakkisath"), "a click on the map opens the page")
 -- every page draws
-for rec in body:gmatch("P~(b%d+)~") do local t = body:match("P~" .. rec .. "~%d+%. ([^%^]+)"); G.bossClicked(t); tick(); ok(find(t), t) end
+for rec in body:gmatch("P~(b%d+)~") do local t = body:match("P~" .. rec .. "~%d+%. ([^%^~]+)"); G.bossClicked(t); tick(); ok(find(t), t) end
 
-GuideDungeonOverlay:Hide(); ok(not GuidePages.shown, "closes with the map")
+-- the card
+G.bossClicked("The Beast"); tick()
+for _, f in ipairs(frames) do if f.label == "Keep on screen" then ok(f.shown, "button shown"); click(f) end end
+ok(GuideCard.shown and GuideCard.title.txt == "6. The Beast", "the card stays")
+G.cardTarget("Some Orc"); ok(GuideCard.title.txt == "6. The Beast", "not for others")
+G.cardTarget("General Drakkisath"); ok(GuideCard.title.txt == "8. General Drakkisath", "turns to the boss you target")
+local real = G.mapNow; G.mapNow = function() return 0 end; G.handlers.K({ "K", "0" }); ok(not GuideCard.shown, "gone outside")
+G.mapNow = real; G.handlers.K({ "K", "229" }); ok(GuideCard.shown, "back inside")
+
+GuideDungeonOverlay:Hide(); GuideDungeonOverlay:Show(); tick(); ok(GuidePages.shown, "stays when the map changes size")
+GuideDungeonOverlay:Hide(); tick(); ok(not GuidePages.shown, "closes with the map")
 -- a new version is fetched, the same one is not
 G.togglePages(); tick(); ok(#sent == 0, "nothing asked again")
 G.togglePages(); clock = clock + 700; G.togglePages(); ok(sent[1] == "J\t?", "asks after a while"); wipe(sent)
