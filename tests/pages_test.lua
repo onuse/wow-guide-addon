@@ -49,6 +49,7 @@ local sent, guided = {}, nil
 SendAddonMessage = function(_, m) table.insert(sent, m) end
 GuideDB = {}
 local function mk() local f = widget("font"); return f end
+WORLDMAP_SETTINGS, WORLDMAP_WINDOWED_SIZE = { size = 1 }, 0.5
 GuideCore = { stackTop = function() return 200 end, handlers = {}, PREFIX = "Guide", db = function() return GuideDB end, tooltip = function() return widget("tip") end,
     mapNow = function() return 229 end, guideToBoss = function(b) guided = b.name end,
     mapBoss = function(t) if t:find("The Beast", 1, true) then return { name = "The Beast", dead = true } end end,
@@ -131,7 +132,9 @@ local real = G.mapNow; G.mapNow = function() return 0 end; G.handlers.K({ "K", "
 G.mapNow = real; G.handlers.K({ "K", "229" }); ok(GuideCard.shown, "back inside")
 
 GuideDungeonOverlay:Hide(); GuideDungeonOverlay:Show(); tick(); ok(GuidePages.shown, "stays when the map changes size")
-GuideDungeonOverlay:Hide(); tick(); ok(not GuidePages.shown, "closes with the map")
+local function listed() for _, n in ipairs(UISpecialFrames) do if n == "GuidePages" then return true end end end
+ok(not listed(), "opening the full map leaves it alone")
+GuideDungeonOverlay:Hide(); tick(); ok(listed(), "Escape closes it again"); ok(not GuidePages.shown, "closes with the map")
 -- a new version is fetched, the same one is not
 G.togglePages(); tick(); ok(#sent == 0, "nothing asked again")
 G.togglePages(); clock = clock + 700; G.togglePages(); ok(sent[1] == "J\t?", "asks after a while"); wipe(sent)

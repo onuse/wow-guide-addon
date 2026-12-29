@@ -199,7 +199,15 @@ win:SetFrameStrata("MEDIUM"); win:SetToplevel(true)
 win:SetMovable(true); win:SetClampedToScreen(true)
 win:EnableMouse(true); win:RegisterForDrag("LeftButton")
 win:Hide()
-tinsert(UISpecialFrames, "GuidePages")          -- Escape closes it
+-- Escape closes it. Not in the list while it is on the map: opening the
+-- full-screen map closes every window in it, and Escape closes the map anyway.
+local function escapes(on)
+    for i = #UISpecialFrames, 1, -1 do
+        if UISpecialFrames[i] == "GuidePages" then table.remove(UISpecialFrames, i) end
+    end
+    if on then tinsert(UISpecialFrames, "GuidePages") end
+end
+escapes(true)
 U.box(win, "frame", 40, 0.3125)({ 1, 1, 1 })
 
 -- Where it was dragged to, apart for the small map, the full-screen map and
@@ -207,8 +215,7 @@ U.box(win, "frame", 40, 0.3125)({ 1, 1, 1 })
 local onMap = false
 local function mode()
     if not onMap then return "own" end
-    return WorldMapFrame:GetWidth() * WorldMapFrame:GetEffectiveScale() > 0.9 * GetScreenWidth() * UIParent:GetEffectiveScale()
-        and "full" or "small"
+    return WORLDMAP_SETTINGS.size == WORLDMAP_WINDOWED_SIZE and "small" or "full"
 end
 local function startMoving() win:StartMoving() end
 local function stopMoving()
@@ -622,6 +629,7 @@ local placed                -- what it was last placed for
 local function attach()
     if onMap or not overlay or not overlay:IsShown() then return end
     onMap, placed = true, nil
+    escapes(false)
     win:SetParent(WorldMapFrame)
     win:SetFrameStrata("FULLSCREEN_DIALOG")
 end
@@ -629,6 +637,7 @@ end
 local function detach()
     if not onMap then return end
     onMap = false
+    escapes(true)
     if viaMap then win:Hide(); viaMap = false end
     win:SetParent(UIParent)
     win:SetFrameStrata("MEDIUM")
@@ -719,11 +728,12 @@ shut:SetPoint("TOPRIGHT", -4, -5)
 local onward = U.textButton(card, ">", 22, 18, function() turn(1) end)
 local backward = U.textButton(card, "<", 22, 18, function() turn(-1) end)
 onward:SetPoint("RIGHT", shut, "LEFT", -2, 0); backward:SetPoint("RIGHT", onward, "LEFT", -3, 0)
-card.title:SetPoint("RIGHT", backward, "LEFT", -4, 0)
+card.title:SetWidth(176)            -- a long name takes two lines
 card:SetScript("OnDragStart", function(self) self:StartMoving() end)
 card:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     store().card.x, store().card.y = self:GetLeft(), self:GetTop()
+    G.cardWhere()       -- held by its top edge, so < and > stay under the mouse
 end)
 -- a click opens the whole page
 card:SetScript("OnMouseUp", function(_, which)
@@ -738,7 +748,7 @@ G.cardDraw = function()
     local p = g and g.by[d.key]
     if not p or d.off or not e or not G.mapNow or G.mapNow() ~= e.map then card:Hide(); return end
     card.title:SetText(p.title)
-    local at, n = 32, 0
+    local at, n = math.max(32, height(card.title) + 16), 0
     local function line(s, color)
         n = n + 1
         local fs = lines[n]
@@ -764,7 +774,7 @@ G.cardWhere = function()
     local d = store().card
     card:ClearAllPoints()
     if d and d.x then card:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", d.x, d.y)
-    else card:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
+    else card:SetPoint("TOPRIGHT", UIParent, "RIGHT", -40, 120) end
     G.cardDraw()
 end
 
