@@ -90,7 +90,7 @@ And back, to the server:
 local PREFIX, TRUSTED = "Guide", "Claude"
 -- Here, not only in the .toc: the client reads a .toc once, at start, so after
 -- a /reload over new files GetAddOnMetadata would still give the old version.
-local VERSION = "0.11.0"
+local VERSION = "0.11.1"
 local STALE = 5          -- seconds without an A message before guidance lapses
 
 GuideDB = GuideDB or {}
@@ -204,6 +204,24 @@ local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 label:SetPoint("TOP", dist, "BOTTOM", 0, -1)
 local turn = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 turn:SetPoint("TOP", label, "BOTTOM", 0, -1)
+
+-- A small cross beside the arrow takes it away (Emrik, 2026-12-30: "there
+-- seems to be no button for removing the arrow?"). The same as /guide stop.
+local cross = CreateFrame("Button", "GuideArrowStop", frame)
+cross:SetWidth(20); cross:SetHeight(20)
+cross:SetPoint("TOPLEFT", frame, "TOPRIGHT", 10, 6)
+local crossBack = cross:CreateTexture(nil, "BACKGROUND")
+crossBack:SetAllPoints(); crossBack:SetTexture("Interface\\AddOns\\Guide\\art\\dot"); crossBack:SetVertexColor(0, 0, 0, 0.55)
+local crossMark = cross:CreateTexture(nil, "ARTWORK")
+crossMark:SetPoint("CENTER"); crossMark:SetWidth(12); crossMark:SetHeight(12)
+crossMark:SetTexture("Interface\\AddOns\\Guide\\art\\close"); crossMark:SetVertexColor(0.85, 0.82, 0.74)
+cross:SetScript("OnEnter", function(self)
+    crossMark:SetVertexColor(1, 0.82, 0)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText("Stop guiding"); GameTooltip:Show()
+end)
+cross:SetScript("OnLeave", function() crossMark:SetVertexColor(0.85, 0.82, 0.74); GameTooltip:Hide() end)
+cross:SetScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+cross:SetScript("OnClick", function() SendAddonMessage(PREFIX, "S", "WHISPER", UnitName("player")) end)
 
 -- The minimap button: a compass on the minimap's edge ---------------------------
 
