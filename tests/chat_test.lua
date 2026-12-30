@@ -138,6 +138,9 @@ ok(filters.CHAT_MSG_WHISPER(nil, "e", "x", "Claude") and not filters.CHAT_MSG_WH
 -- the parcel, then another character
 G.parcels[1] = { id = "7", entry = 11951, count = 5 }; G.parcelsChanged(); tick()
 ok(visible("5 pieces, waiting for you"), "parcel card")
+for i = 2, 10 do G.parcels[i] = { id = tostring(i + 6), entry = 11951, count = i + 10 } end; G.parcelsChanged(); tick()
+ok(visible("5 pieces, waiting for you") and visible("20 pieces, waiting for you"), "ten parcel cards")
+for i = 10, 2, -1 do G.parcels[i] = nil end; G.parcelsChanged(); tick()
 for _, f in ipairs(frames) do if f.id == "7" then f.take.scripts.OnClick(f.take) end end
 G.parcels[1] = nil; G.parcelsChanged(); tick()
 ok(visible("You took Tuber"), "taking it leaves a line")

@@ -38,7 +38,7 @@ Wire format (prefix "Guide", tab-separated):
   X <reason>         stopped
   N <text>           a note for the chat window (notes written while you were
                      offline arrive at login, with when they were written)
-  B <id>:<item>:<count>;...  parcels waiting for you (at most 3); empty = none
+  B <id>:<item>:<count>;...  parcels waiting for you (at most 10); empty = none
   T <text>           test
   E <me|other> <name>,...   one person's guild characters (Chat.lua)
   O <id> <unix> <name> <flags> <text>, O end <lines> <before>
