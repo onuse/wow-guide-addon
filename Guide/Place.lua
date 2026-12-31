@@ -36,6 +36,11 @@ local last, seen, gap = 0, -100, 1
 local aim, rest, legRest = nil, 0, -1
 local spots = {}
 local nextTry = 0
+-- The original client says "running at 7" against a wall too (mele, 2026-12-31).
+-- So the server's last two places are held against this file's own: "slip" is
+-- how much of the running got anywhere, until you turn away.
+local slip, slipFacing = 1, 0
+local was               -- { time, n, w } the server's last place
 
 local function hyp(a, b) return math.sqrt(a * a + b * b) end
 
@@ -44,6 +49,7 @@ function P.live() return rn ~= nil and GetTime() - seen <= QUIET end
 function P.clear()
     rn, rw, aim, seen = nil, nil, nil, -100
     on, ow, tn, tw = 0, 0, 0, 0
+    slip, was = 1, nil
     wipe(track); wipe(spots)
 end
 
@@ -108,7 +114,10 @@ function P.update()
         P.source = "guess"
         local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
         if speed > 0 then
-            local a = (GetPlayerFacing() or 0) + going
+            local facing = GetPlayerFacing() or 0
+            if slip < 1 and math.cos(facing - slipFacing) < 0.9 then slip = 1 end
+            local a = facing + going
+            speed = speed * slip
             rn, rw = rn + math.cos(a) * speed * dt, rw + math.sin(a) * speed * dt
         end
     end
@@ -149,8 +158,23 @@ function P.message(f)
         P.update()
         gap = math.max(0.2, math.min(1.2, now - seen))
         local _, _, lag = GetNetStats()
-        local tr, tl = trackAt(now - age / 1000 - (lag or 0) / 2000)
-        if P.source ~= "exact" then tn, tw = n - tr, w - tl end
+        local at = now - age / 1000 - (lag or 0) / 2000
+        local tr, tl = trackAt(at)
+        if P.source ~= "exact" then
+            tn, tw = n - tr, w - tl
+            if was and at - was[1] > 0.2 then
+                local facing = GetPlayerFacing() or 0
+                local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
+                local got, could = hyp(n - was[2], w - was[3]), speed * (at - was[1])
+                -- barely moved while running all along: something is in the way
+                if speed > 0 and going == tonumber(f[6]) and was[4] and got < could * 0.4 then
+                    slip, slipFacing = got / could, facing
+                else
+                    slip = 1
+                end
+            end
+        end
+        if not was or at - was[1] > 0.2 then was = { at, n, w, tonumber(f[6]) ~= nil } end
     end
     seen = now
     going = tonumber(f[6]) or 0

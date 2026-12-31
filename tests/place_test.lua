@@ -23,7 +23,8 @@ local function run(map, secs, o)
         facing = (o.turn and math.sin((now - t0) * o.turn) * 2 or 1) % (2 * math.pi)
         speed = (o.stop and (now - t0) % 4 > 3) and 0 or o.speed
         local a = facing + (o.strafe or 0)
-        N, W = N + math.cos(a) * speed * dt, W + math.sin(a) * speed * dt
+        local v = (o.wall and (now - t0) % 10 > 5) and 0 or speed      -- the client still says it runs
+        N, W = N + math.cos(a) * v * dt, W + math.sin(a) * v * dt
         if now >= pack then pack = now + (o.packet or 0.5); sn, sw, st = N, W, now end
         if now >= tell then
             tell = now + (o.every or 1)
@@ -33,6 +34,7 @@ local function run(map, secs, o)
         P.dots(dots)
         if now > t0 + 2 and dots[1] then
             local en, ew = dots[1][1] - (o.n + 50 - N), dots[1][2] - (o.w + 10 - W)
+            if o.wall and (now - t0) % 10 > 7 then P.held = math.max(P.held or 0, math.sqrt(en * en + ew * ew)) end
             worst = math.max(worst, math.sqrt(en * en + ew * ew))
             if prev then jump = math.max(jump, math.sqrt((en - prev[1]) ^ 2 + (ew - prev[2]) ^ 2)) end
             prev = { en, ew }
@@ -46,6 +48,8 @@ local w, j, s = run(429, 20, { n = 0, w = 0, speed = 7 }); show("dungeon, runnin
 w, j, s = run(429, 20, { n = 0, w = 0, speed = 7, turn = 1.5, stop = true }); show("dungeon, turning and stopping", w, j, s, 2.5, 0.2)
 w, j, s = run(429, 20, { n = 0, w = 0, speed = 7, turn = 0.8, strafe = math.pi / 2, every = 0.25 }); show("dungeon, strafing", w, j, s, 1.5, 0.15)
 w, j, s = run(429, 20, { n = 0, w = 0, speed = 4.5, strafe = math.pi }); show("dungeon, backing", w, j, s, 1.5, 0.15)
+w, j, s = run(429, 30, { n = 0, w = 0, speed = 7, wall = true, every = 0.25 }); show("dungeon, against a wall and off it, corridors", w, j, s, 6, 0.5)
+check(P.held < 1, string.format("dungeon, from 2 s into the wall: off by at most %.2f yd", P.held))
 
 local b = GuideZoneBounds.Dustwallow
 GetMapInfo = function() return "Dustwallow" end
