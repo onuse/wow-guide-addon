@@ -46,4 +46,19 @@ GuidePlace.dots(d)
 check(star() and math.abs((y1 - d[1][1]) - 3.5) < 0.1, "half a second of running north: the star comes 3.5 yd nearer without a message")
 check(math.abs((yards1 - GuideCore.state.yards) - 3.5) < 0.1, "and so does the arrow's distance")
 h.X({ "X", "test" }); check(not GuidePlace.live(), "stopped: nothing left")
+-- The server's news of a newer version makes our client look, and the end of a fight brings the line.
+local looks, state, lines, fighting = 0, "downloading", {}, true
+RustClient_AddonUpdate = function() return state, "99.0.0" end
+RustClient_CheckAddonUpdates = function() looks = looks + 1 end
+InCombatLockdown = function() return fighting end
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) table.insert(lines, t) end }
+rawset(_G, "GuideDB", GuideDB or {})
+local from = #frames; dofile("Guide/Update.lua")
+local function event(...) for i = from + 1, #frames do local f = frames[i].scripts.OnEvent; if f then f(frames[i], ...) end end end
+GuideCore.refresh = function() end
+h.U({ "U", "99.0.0", "News" })
+check(looks == 1 and #lines == 1 and lines[1]:find("fetched by itself", 1, true), "U: the client looks, the news says it is being fetched")
+h.U({ "U", "0.0.1", "" }); check(looks == 1 and #lines == 1, "an older version is no news")
+state = "ready"; event("RUSTCLIENT_ADDON_UPDATE", "Guide", state, "99.0.0"); check(#lines == 1, "ready in a fight: silent")
+fighting = false; event("PLAYER_REGEN_ENABLED"); check(#lines == 2 and lines[2]:find("Type /reload to update.", 1, true), "the fight ends: the line comes")
 print(bad == 0 and "all ok" or "failed"); os.exit(bad)
