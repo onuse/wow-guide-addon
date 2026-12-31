@@ -199,4 +199,33 @@ ok(_G["BINDING_NAME_" .. name] and _G["BINDING_HEADER_" .. head], "the binding h
 local before = GuidePanel.shown and true or false
 assert(loadstring(body))(); clock = clock + 1; tick(); ok((GuidePanel.shown and true or false) ~= before, "the key opens or closes")
 assert(loadstring(body))(); clock = clock + 1; tick(); ok((GuidePanel.shown and true or false) == before, "and back")
+-- The number on the minimap button is only what can be read (31 Dec 2026).
+do
+    local T = GuideDB.chat.threads
+    for _, t in ipairs(T) do t.unread = 0 end
+    local function number() local s = 0; for _, t in ipairs(T) do if t.kind ~= "guild" then s = s + t.unread end end return s end
+    table.insert(T, { kind = "person", names = { "Gone" }, unread = 2, items = {} })
+    table.insert(T, { kind = "person", names = { "Shut" }, unread = 3, hidden = true, items = { { who = "Shut", text = "x", t = now } } })
+    events(nil, "GUILD_ROSTER_UPDATE")
+    ok(number() == 0, "an empty or closed conversation has nothing unread")
+    for i = 1, 14 do events(nil, "CHAT_MSG_WHISPER", "hi", "Crowd" .. string.char(64 + i)) end; tick()
+    ok(number() == 14, "fourteen people wrote")
+    local shown = 0
+    for _, f in ipairs(frames) do if f.thread and f.shown and f.thread.kind == "person" then shown = shown + f.thread.unread end end
+    ok(shown < 14, "not all of them fit")
+    local plus; for _, f in ipairs(frames) do if f.txt == "+" then plus = f end end
+    local want, seen = 14 - shown, false
+    for _, f in ipairs(frames) do if f.kind == "font" and f.shown and f.txt == (want > 9 and "9+" or tostring(want)) then seen = true end end
+    ok(seen, "the + carries the rest")
+    for _, f in ipairs(frames) do
+        if f.scripts.OnClick and not f.thread then lastMenu = nil; pcall(f.scripts.OnClick, f, "LeftButton"); if lastMenu and lastMenu[1].text == "Write to" then break end end
+    end
+    ok(lastMenu and lastMenu[1].text == "Write to" and lastMenu[2].text:find("(1)", 1, true), "under the +: unread first")
+    for _ = 1, 14 do
+        for _, f in ipairs(frames) do if f.scripts.OnClick and not f.thread then lastMenu = nil; pcall(f.scripts.OnClick, f, "LeftButton"); if lastMenu and lastMenu[1].text == "Write to" then break end end end
+        if lastMenu[2].text:find("(1)", 1, true) then lastMenu[2].func() end
+    end
+    ok(number() == 0, "all read: the number is gone")
+end
+
 print(n .. " checks passed")

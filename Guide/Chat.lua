@@ -653,6 +653,11 @@ plus:SetScript("OnEnter", function(self)
 end)
 plus:SetScript("OnLeave", function() plusText:SetTextColor(unpack(C.dim)); GameTooltip:Hide() end)
 plus:SetScript("OnClick", function() GameTooltip:Hide(); peopleMenu() end)
+local plusDot = plus:CreateTexture(nil, "ARTWORK")      -- unread in a tab there is no room for
+plusDot:SetTexture(ART .. "dot"); plusDot:SetWidth(16); plusDot:SetHeight(16)
+plusDot:SetPoint("TOPRIGHT", 5, 1); plusDot:SetVertexColor(unpack(C.gold)); plusDot:Hide()
+local plusCount = text(plus, 11, { 0.08, 0.07, 0.04 })
+plusCount:SetPoint("CENTER", plusDot, "CENTER", 0, 0); plusCount:Hide()
 
 -- Claude, the guild, then the people written with, in an order that stays put.
 local function ordered()
@@ -684,7 +689,13 @@ badge:Hide()
 refreshList = function()
     local direct = 0
     for _, t in ipairs(store().threads) do
-        if t.kind ~= "guild" then direct = direct + (t.unread or 0) end
+        if t.kind ~= "guild" then
+            -- never more than can be read: lines may have made way for the
+            -- server's, and a closed tab shows none (Jonas, 2026-12-31: a "2"
+            -- that no tab could clear)
+            t.unread = t.hidden and 0 or math.min(t.unread or 0, #t.items)
+            direct = direct + t.unread
+        end
     end
     if direct > 0 then badgeText:SetText(direct > 9 and "9+" or direct); badge:Show() else badge:Hide() end
     if not win:IsShown() then return end
@@ -720,7 +731,7 @@ refreshList = function()
             rows[i].short = true; rows[i].name:Hide()
         end
     end
-    local x = 0
+    local x, over = 0, 0
     for i = 1, #rows do
         local b = rows[i]
         if all[i] and (x + widths[i][1] <= room or G.active == all[i]) then
@@ -729,10 +740,16 @@ refreshList = function()
             x = x + widths[i][1] + 3
         else
             b:Hide()        -- still there under the +
+            over = over + (all[i] and all[i].unread or 0)
         end
     end
     plus:ClearAllPoints(); plus:SetPoint("TOPLEFT", x, 0)
-    if IsInGuild() then plus:Show() else plus:Hide() end
+    if IsInGuild() or over > 0 then plus:Show() else plus:Hide() end
+    if over > 0 then
+        plusCount:SetText(over > 9 and "9+" or over); plusDot:Show(); plusCount:Show()
+    else
+        plusDot:Hide(); plusCount:Hide()
+    end
 end
 
 -- Below: a line about who it is, the guidance bar, the messages, the writing line
@@ -1231,14 +1248,16 @@ tabMenu = function(t, settings)
     EasyMenu(items, menu, "cursor", 0, 0, "MENU")
 end
 
--- Everybody in the guild, those online first
+-- Everybody in the guild: unread first, then those online
 peopleMenu = function()
     local people = {}
     for _, t in ipairs(store().threads) do
         if t.kind == "person" and (t.member or #t.items > 0) then table.insert(people, t) end
     end
     table.sort(people, function(a, b)
-        local x, y = isOnline(a), isOnline(b)
+        local x, y = (a.unread or 0) > 0, (b.unread or 0) > 0       -- what waits to be read first
+        if x ~= y then return x end
+        x, y = isOnline(a), isOnline(b)
         if x ~= y then return x end
         return threadName(a) < threadName(b)
     end)
