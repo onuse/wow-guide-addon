@@ -657,7 +657,7 @@ end
 local plus = CreateFrame("Button", nil, tabs)
 plus:SetWidth(24); plus:SetHeight(TAB_H)
 local plusText = text(plus, 20, C.dim)
-plusText:SetPoint("CENTER", 0, 1); plusText:SetText("+")
+plusText:SetPoint("CENTER", -2, 0); plusText:SetText("+")
 plus:SetScript("OnEnter", function(self)
     plusText:SetTextColor(unpack(C.pale))
     GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Write to somebody"); GameTooltip:Show()
@@ -665,7 +665,7 @@ end)
 plus:SetScript("OnLeave", function() plusText:SetTextColor(unpack(C.dim)); GameTooltip:Hide() end)
 plus:SetScript("OnClick", function() GameTooltip:Hide(); peopleMenu() end)
 local plusRing, _, plusUnread = badge(plus, 18)         -- unread in a tab there is no room for
-plusRing:SetPoint("TOPRIGHT", 6, 2)
+plusRing:SetPoint("TOPRIGHT", 9, 4)
 
 -- Claude, the guild, then the people written with, in an order that stays put.
 local function ordered()
