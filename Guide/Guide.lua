@@ -5,7 +5,8 @@ The server knows where everyone is, inside dungeons too, where the 3.3.5
 client has no map coordinates and TomTom goes blind. So the server works out
 the way and once a second tells this addon, in a hidden addon whisper, how far
 it is and which world heading to follow. Between those messages the arrows
-follow your own turning, from GetPlayerFacing(), so they stay smooth.
+follow your own turning, from GetPlayerFacing(), and your own walking, from
+Place.lua, so they and the minimap stars stay smooth.
 
 Outdoors it is a compass, straight at the target like TomTom. In a dungeon it
 follows the corridors (the navmesh route) and looks different - a ring round
@@ -34,6 +35,9 @@ Wire format (prefix "Guide", tab-separated):
                      minimap dots for the other targets (a hunt's other live
                      ones, the rest of a list of spots): yards north and west
                      of you. Empty = none.
+  K <map> <n> <w> <age> <going> <aim n> <aim w> <rest> <leg rest> <n,w;...>
+                     A and P in world coordinates, just before each A
+                     (Place.lua): the arrow and the dots follow every frame
   D <label>          arrived
   X <reason>         stopped
   N <text>           a note for the chat window (notes written while you were
@@ -90,7 +94,7 @@ And back, to the server:
 local PREFIX, TRUSTED = "Guide", "Claude"
 -- Here, not only in the .toc: the client reads a .toc once, at start, so after
 -- a /reload over new files GetAddOnMetadata would still give the old version.
-local VERSION = "0.11.1"
+local VERSION = "0.12.0"
 local STALE = 5          -- seconds without an A message before guidance lapses
 
 GuideDB = GuideDB or {}
@@ -293,8 +297,33 @@ local function guiding()
     return state.heading and GetTime() - state.seen <= STALE
 end
 
+local function distLines()
+    if state.mode == "flight" then return end
+    if state.mode == "route" then
+        dist:SetText(distText(state.yards) .. " by the way through")
+        turn:SetText(state.leg > 0 and ("next turn in " .. distText(state.leg)) or "")
+    else
+        dist:SetText(distText(state.yards))
+    end
+end
+
+-- The heading and the yards from where you are this frame (Place.lua). A new
+-- corner swings the arrow over in a moment instead of flicking it.
+local sinceText = 0
+local function followAim(elapsed)
+    local heading, yards, leg, near = GuidePlace.aim()
+    if not heading then return end
+    if near > 1 then                            -- on top of it a heading means nothing
+        local d = math.fmod(heading - state.heading + 5 * math.pi, 2 * math.pi) - math.pi
+        state.heading = math.fmod(state.heading + d * (1 - math.exp(-elapsed / 0.08)) + 2 * math.pi, 2 * math.pi)
+    end
+    state.yards, state.leg = yards, leg
+    sinceText = sinceText + elapsed
+    if sinceText >= 0.1 then sinceText = 0; distLines() end
+end
+
 local ticker = CreateFrame("Frame")
-ticker:SetScript("OnUpdate", function()
+ticker:SetScript("OnUpdate", function(_, elapsed)
     if not state.heading then return end
     if not guiding() then
         state.heading = nil
@@ -302,6 +331,7 @@ ticker:SetScript("OnUpdate", function()
         if refreshPanel then refreshPanel() end
         return
     end
+    followAim(elapsed or 0)
     local rel = state.heading - (GetPlayerFacing() or 0)
     rel = math.fmod(rel + 3 * math.pi, 2 * math.pi) - math.pi     -- -pi..pi, + is to the left
     local off = math.abs(rel)
@@ -564,8 +594,19 @@ clearDots = function()
     for _, t in ipairs(dotPool) do t:Hide() end
 end
 
+-- Which of its two scales the minimap uses. The client keeps a zoom level for
+-- each, so when those differ the one in use tells; otherwise the server's word.
+local function indoorMap()
+    local out, inside = tonumber(GetCVar("minimapZoom") or ""), tonumber(GetCVar("minimapInsideZoom") or "")
+    if out and inside and out ~= inside then
+        local z = Minimap:GetZoom()
+        if z == out then return false elseif z == inside then return true end
+    end
+    return dotsIndoor
+end
+
 local function drawDots()
-    local diameter = MINIMAP_YARDS[dotsIndoor][(Minimap:GetZoom() or 0) + 1] or 466.6667
+    local diameter = MINIMAP_YARDS[indoorMap()][(Minimap:GetZoom() or 0) + 1] or 466.6667
     local half = Minimap:GetWidth() / 2
     local scale = Minimap:GetWidth() / diameter
     local rotating = GetCVar("rotateMinimap") == "1"
@@ -590,7 +631,12 @@ local function drawDots()
 end
 
 local dotTicker = CreateFrame("Frame")
-dotTicker:SetScript("OnUpdate", function() if #dots > 0 then drawDots() end end)
+local drawn = false
+dotTicker:SetScript("OnUpdate", function()
+    GuidePlace.dots(dots)
+    if #dots > 0 or drawn then drawDots() end
+    drawn = #dots > 0
+end)
 
 -- Messages ------------------------------------------------------------------
 
@@ -611,18 +657,19 @@ end
 handlers.A = function(f)
     local heading = tonumber(f[3])
     if not heading then return end
-    state.yards, state.heading = tonumber(f[2]), heading
-    state.mode, state.label, state.leg, state.seen = f[4], f[5] or "", tonumber(f[6]) or 0, GetTime()
+    if not (state.heading and GuidePlace.live()) then       -- else worked out every frame
+        state.yards, state.heading, state.leg = tonumber(f[2]), heading, tonumber(f[6]) or 0
+    end
+    state.mode, state.label, state.seen = f[4], f[5] or "", GetTime()
     if state.mode == "flight" then
         dist:SetText("in flight")
         turn:SetText("picks up again when you land")
         ring:Hide()
     elseif state.mode == "route" then
-        dist:SetText(distText(state.yards) .. " by the way through")
-        turn:SetText(state.leg > 0 and ("next turn in " .. distText(state.leg)) or "")
+        distLines()
         ring:Show()
     else
-        dist:SetText(distText(state.yards))
+        distLines()
         turn:SetText(state.mode == "lost" and "no way found - straight line" or "")
         ring:Hide()
     end
@@ -635,15 +682,19 @@ end
 
 local function stopGuiding(text)
     state.heading = nil
+    GuidePlace.clear()
     clearDots()
     frame:Hide(); idleIcon()
     refreshPanel()
     say(text)
 end
 
+handlers.K = function(f) GuidePlace.message(f) end
+
 handlers.P = function(f)
-    wipe(dots)
     dotsIndoor = f[2] == "1"
+    if GuidePlace.live() then return end        -- drawn from K
+    wipe(dots)
     for n, w in string.gmatch(f[3] or "", "(-?[%d%.]+),(-?[%d%.]+)") do
         table.insert(dots, { tonumber(n), tonumber(w) })
     end
@@ -790,7 +841,8 @@ events:SetScript("OnEvent", function(self, event, prefix, msg, channel, sender)
         return
     end
     if prefix ~= PREFIX or channel ~= "WHISPER" or sender ~= TRUSTED then return end
-    if string.sub(msg, 1, 2) ~= "J\t" then remember(msg) end      -- a guide's text would fill the log
+    local kind = string.sub(msg, 1, 2)
+    if kind ~= "J\t" and kind ~= "K\t" then remember(msg) end      -- a guide's text would fill the log
     local f = split(msg)
     local h = handlers[f[1]]
     if h then h(f) end
