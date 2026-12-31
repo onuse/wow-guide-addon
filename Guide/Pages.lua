@@ -800,7 +800,7 @@ end
 
 -- Which dungeon you are in comes from the server a moment after the loading screen.
 local hereK = G.handlers.K
-G.handlers.K = function(f) if hereK then hereK(f) end; G.cardDraw() end
+G.handlers.K = function(f) if hereK then hereK(f) end; if not f[4] then G.cardDraw() end end
 
 local wide = 0
 local ticker = CreateFrame("Frame")

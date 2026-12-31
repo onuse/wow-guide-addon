@@ -38,6 +38,7 @@ Wire format (prefix "Guide", tab-separated):
   K <map> <n> <w> <age> <going> <aim n> <aim w> <rest> <leg rest> <n,w;...>
                      A and P in world coordinates, just before each A
                      (Place.lua): the arrow and the dots follow every frame
+  K <map>            the short one: which dungeon map to show (DungeonMap.lua)
   D <label>          arrived
   X <reason>         stopped
   N <text>           a note for the chat window (notes written while you were
@@ -689,7 +690,7 @@ local function stopGuiding(text)
     say(text)
 end
 
-handlers.K = function(f) GuidePlace.message(f) end
+-- K, the same in world coordinates, is taken in by DungeonMap.lua, which has the short K
 
 handlers.P = function(f)
     dotsIndoor = f[2] == "1"

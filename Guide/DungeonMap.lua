@@ -831,6 +831,7 @@ end)
 -- Messages ----------------------------------------------------------------
 
 G.handlers.K = function(f)
+    if f[4] then GuidePlace.message(f); return end      -- the long K: where you are, and the targets
     local id = tonumber(f[2])
     if id ~= curMap then
         if MAPS[curMap] then MAPS[curMap].cells = nil end      -- only the dungeon you are in is unpacked
