@@ -12,4 +12,5 @@ Place.lua
 Guide.lua
 DungeonMap.lua
 Chat.lua
+Update.lua
 Pages.lua

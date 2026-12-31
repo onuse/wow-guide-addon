@@ -530,6 +530,8 @@ local function textButton(parent, label, width, height, click)
     return b
 end
 
+G.box, G.text, G.textButton, G.colors = box, text, textButton, C      -- Update.lua's card
+
 local function glyph(parent, file, tip, click)
     local b = CreateFrame("Button", nil, parent)
     b:SetWidth(20); b:SetHeight(20)

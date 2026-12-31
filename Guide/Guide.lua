@@ -645,7 +645,7 @@ local handlers = {}
 
 -- For DungeonMap.lua, loaded after this file.
 GuideCore = { handlers = handlers, say = say, rotate = rotate, tint = tint, db = db, state = state,
-    guiding = guiding, guideDetail = guideDetail, parcels = parcels, updateText = updateText,
+    guiding = guiding, guideDetail = guideDetail, parcels = parcels, updateText = updateText, older = older,
     PREFIX = PREFIX, CLAUDE = TRUSTED, VERSION = VERSION,
     stop = function() SendAddonMessage(PREFIX, "S", "WHISPER", UnitName("player")) end }
 
@@ -783,9 +783,10 @@ handlers.U = function(f)
     local known = db().update
     db().update = { version = f[2], note = f[3] or "" }
     refreshPanel()
+    GuideCore.update.look()
     -- PLAYER_LOGIN already said it for this version; say it once per login
     if known and known.version == f[2] then return end
-    say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r Copy the new Guide folder into Interface\\AddOns, then /reload.")
+    say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r " .. GuideCore.update.how())
 end
 
 -- Held at a level cap (C) ------------------------------------------------------
@@ -833,7 +834,7 @@ events:SetScript("OnEvent", function(self, event, prefix, msg, channel, sender)
         if cp then coordBox:ClearAllPoints(); coordBox:SetPoint(cp[1], UIParent, cp[2], cp[3], cp[4]) end
         setCoordBox(db().coordBox)
         if not IsAddOnLoaded("TomTom") then SLASH_GUIDEWAY2 = "/way" end
-        if updateText() then say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r Copy the new Guide folder into Interface\\AddOns, then /reload.") end
+        if updateText() then say("|cffff8040" .. string.gsub(updateText(), "^Guide ", "version ", 1) .. "|r " .. GuideCore.update.how()) end
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
