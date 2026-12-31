@@ -517,6 +517,20 @@ local function text(parent, size, color, font)
     return fs
 end
 
+-- How many are unread, the same everywhere: red enamel in a gold ring (gmktec's
+-- drawing; Jonas, 2026-12-31: "Red and gold is much better").
+local function badge(parent, size)
+    local ring = parent:CreateTexture(nil, "ARTWORK")
+    ring:SetTexture(ART .. "badge"); ring:SetWidth(size); ring:SetHeight(size)
+    local count = text(parent, 11, { 1, 0.93, 0.75 })
+    count:SetShadowColor(0, 0, 0, 0.9); count:SetShadowOffset(1, -1)
+    count:SetPoint("CENTER", ring, "CENTER", 0, 0)
+    ring:Hide(); count:Hide()
+    return ring, count, function(n, most)
+        if n > 0 then count:SetText(n > most and most .. "+" or n); ring:Show(); count:Show() else ring:Hide(); count:Hide() end
+    end
+end
+
 local function textButton(parent, label, width, height, click)
     local b = CreateFrame("Button", nil, parent)
     b:SetWidth(width); b:SetHeight(height)
@@ -619,11 +633,8 @@ local function row(i)
     b.dot:SetVertexColor(unpack(C.green))
     b.name = text(b, 15, C.text)
     b.name:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
-    b.badge = b:CreateTexture(nil, "ARTWORK")
-    b.badge:SetTexture(ART .. "dot"); b.badge:SetWidth(19); b.badge:SetHeight(19)
-    b.badge:SetPoint("RIGHT", -4, 0); b.badge:SetVertexColor(unpack(C.gold))
-    b.count = text(b, 12, { 0.08, 0.07, 0.04 })
-    b.count:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
+    b.badge, b.count, b.unread = badge(b, 20)
+    b.badge:SetPoint("RIGHT", -4, 0)
     b:SetScript("OnEnter", function(self)
         if G.active ~= self.thread then self.paint(C.bar, 0.9) end
         if self.short then
@@ -653,11 +664,8 @@ plus:SetScript("OnEnter", function(self)
 end)
 plus:SetScript("OnLeave", function() plusText:SetTextColor(unpack(C.dim)); GameTooltip:Hide() end)
 plus:SetScript("OnClick", function() GameTooltip:Hide(); peopleMenu() end)
-local plusDot = plus:CreateTexture(nil, "ARTWORK")      -- unread in a tab there is no room for
-plusDot:SetTexture(ART .. "dot"); plusDot:SetWidth(16); plusDot:SetHeight(16)
-plusDot:SetPoint("TOPRIGHT", 5, 1); plusDot:SetVertexColor(unpack(C.gold)); plusDot:Hide()
-local plusCount = text(plus, 11, { 0.08, 0.07, 0.04 })
-plusCount:SetPoint("CENTER", plusDot, "CENTER", 0, 0); plusCount:Hide()
+local plusRing, _, plusUnread = badge(plus, 18)         -- unread in a tab there is no room for
+plusRing:SetPoint("TOPRIGHT", 6, 2)
 
 -- Claude, the guild, then the people written with, in an order that stays put.
 local function ordered()
@@ -677,14 +685,11 @@ end
 
 -- The number on the minimap button: messages to you. The guild's are counted
 -- on its own tab only.
-local badge = CreateFrame("Frame", nil, GuideMinimapButton)
-badge:SetWidth(17); badge:SetHeight(17)
-badge:SetPoint("TOPRIGHT", 3, 3); badge:SetFrameLevel(GuideMinimapButton:GetFrameLevel() + 2)
-local badgeDot = badge:CreateTexture(nil, "ARTWORK")
-badgeDot:SetAllPoints(); badgeDot:SetTexture(ART .. "dot"); badgeDot:SetVertexColor(0.85, 0.2, 0.15)
-local badgeText = text(badge, 11, { 1, 1, 1 })
-badgeText:SetPoint("CENTER", 0, 0)
-badge:Hide()
+local mini = CreateFrame("Frame", nil, GuideMinimapButton)
+mini:SetWidth(20); mini:SetHeight(20)
+mini:SetPoint("TOPRIGHT", 5, 5); mini:SetFrameLevel(GuideMinimapButton:GetFrameLevel() + 2)
+local miniRing, _, miniUnread = badge(mini, 20)
+miniRing:SetAllPoints()
 
 refreshList = function()
     local direct = 0
@@ -697,7 +702,7 @@ refreshList = function()
             direct = direct + t.unread
         end
     end
-    if direct > 0 then badgeText:SetText(direct > 9 and "9+" or direct); badge:Show() else badge:Hide() end
+    miniUnread(direct, 9)
     if not win:IsShown() then return end
 
     local all = ordered()
@@ -710,13 +715,8 @@ refreshList = function()
         b.name:SetText(threadName(t)); b.name:Show()
         local on = t.kind == "person" and isOnline(t)
         if on then b.dot:Show() else b.dot:Hide() end
-        local extra = 0
-        if (t.unread or 0) > 0 then
-            b.count:SetText(t.unread > 99 and "99" or t.unread); b.badge:Show(); b.count:Show()
-            extra = 20
-        else
-            b.badge:Hide(); b.count:Hide()
-        end
+        local extra = (t.unread or 0) > 0 and 21 or 0
+        b.unread(t.unread or 0, 9)
         b.paint(G.active == t and C.mine or C.bar, G.active == t and 0.8 or 0)
         local c = G.active == t and C.pale or (t.kind ~= "person" or on or (t.unread or 0) > 0) and C.text or C.dim
         b.name:SetTextColor(c[1], c[2], c[3])
@@ -745,11 +745,7 @@ refreshList = function()
     end
     plus:ClearAllPoints(); plus:SetPoint("TOPLEFT", x, 0)
     if IsInGuild() or over > 0 then plus:Show() else plus:Hide() end
-    if over > 0 then
-        plusCount:SetText(over > 9 and "9+" or over); plusDot:Show(); plusCount:Show()
-    else
-        plusDot:Hide(); plusCount:Hide()
-    end
+    plusUnread(over, 9)
 end
 
 -- Below: a line about who it is, the guidance bar, the messages, the writing line

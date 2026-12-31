@@ -2,7 +2,7 @@
 ## Title: Guide
 ## Notes: Directions and notes from Claude: an arrow (compass outdoors, corridors in dungeons), a minimap compass, a chat window for Claude and the guild, maps of the old dungeons, and guides to them.
 ## Author: Claude (for Jonas's realm)
-## Version: 0.12.1
+## Version: 0.12.2
 ## SavedVariables: GuideDB
 ## OptionalDeps: TomTom
 
