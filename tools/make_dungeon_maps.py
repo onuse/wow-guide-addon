@@ -569,8 +569,14 @@ def main():
             # Within 45 yards of a creature or object, 25 up or down; where
             # that leaves under a fifth of the dungeon (Ahn'Qiraj's long
             # empty approach cut it off at the door), 90 and 40.
+            # And every boss who can be walked to must be on it: three bosses of
+            # the Ruins of Ahn'Qiraj stand past longer empty stretches than
+            # that, and so does Viscidus (Sigrid, 2026-12-31).
             pts = spawn_points(map_id) + ents
-            for reach_yd, rise in ((45.0, 25.0), (90.0, 40.0)):
+            walk = {p.idx for p in full}
+            stand = [navmesh.nearest(polys, bo["x"], bo["y"], bo["z"], 60.0) for bo in bosses(map_id)]
+            stand = {p.idx for p in stand if p and p.idx in walk}
+            for reach_yd, rise in ((45.0, 25.0), (90.0, 40.0), (120.0, 60.0)):
                 near = {p.idx for p in near_spawns(polys, pts, reach_yd, rise)}
                 # connectivity inside the kept set only
                 ids = set()
@@ -581,7 +587,7 @@ def main():
                         continue
                     ids.add(i)
                     stack.extend(n for n in polys[i].nb if n in near and n not in ids)
-                if sum(polys[i].area2d() for i in ids) >= 0.2 * full_area:
+                if stand <= ids and sum(polys[i].area2d() for i in ids) >= 0.2 * full_area:
                     break
         for p in polys:
             p.nb = [n for n in p.nb if n in near]
