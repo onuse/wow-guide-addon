@@ -1,46 +1,43 @@
---[[ A newer Guide: the "Reload now" card.
+--[[ A newer Guide: what to do about it, in one chat line.
 
 Our own client fetches a new Guide by itself and can put it in place while the
-interface reloads (Jonas, 2026-12-31: "a nice Reload now button so whatever
-flicker on screen shows up is expected"). When the client says the new version
-is ready, a small card offers it; nothing ever reloads without the click.
+interface reloads. When it says the new version is ready, Guide says so once:
+"type /reload to update" (Jonas, 2026-12-31: a line rather than a button on the
+screen). Nothing ever reloads by itself from here.
 
-The client's part, all absent in Wow.exe, where the chat line keeps telling
-how to copy the folder by hand:
+The client's part, all absent in Wow.exe, where the line keeps telling how to
+copy the folder by hand:
   RustClient_CheckAddonUpdates()          look again (rate-limited there)
   RustClient_AddonUpdate("Guide")         -> state, version
   RUSTCLIENT_ADDON_UPDATE name, state, version
-states: ready, downloading, failed, pinned, edited, or nil
-
-"Later" is enough for this login: the client puts the version in place at the
-next Enter World anyway. In combat the card waits. ]]
+states: ready, downloading, failed, pinned, edited, or nil ]]
 
 local G = GuideCore
 local U = {}
 G.update = U
 
-local later = false         -- put aside until the next login
-local card
+local told                  -- the version the /reload line was said for
 
 local function client() return type(RustClient_AddonUpdate) == "function" end
 
 local function ready()
     if not client() then return nil end
     local state, version = RustClient_AddonUpdate("Guide")
-    -- Clicked for this one already and still here: the swap did not work.
-    -- It comes at the next start; the same button again would be a loop.
-    if state == "ready" and version and G.older(G.VERSION, version) and G.db().reloadedFor ~= version then
-        return version
-    end
+    if state == "ready" and version and G.older(G.VERSION, version) then return version end
 end
 
--- What to do about a newer version, for the chat line under the news.
+-- What to do about a newer version: follows the news in chat and in the window.
 function U.how()
     if not client() then return "Copy the new Guide folder into Interface\\AddOns, then /reload." end
+    local version = ready()
+    if version then
+        told = version
+        return "Type /reload to update."
+    end
     local state = RustClient_AddonUpdate("Guide")
     if state == "pinned" then return "You chose to keep this version in the add-on list." end
     if state == "edited" then return "Your copy has been changed by hand, so it is left alone." end
-    if state == "failed" or G.db().reloadedFor then return "It is put in place the next time you start the game." end
+    if state == "failed" then return "It is put in place the next time you start the game." end
     return "It is fetched by itself."
 end
 
@@ -48,51 +45,21 @@ function U.look()
     if client() and type(RustClient_CheckAddonUpdates) == "function" then RustClient_CheckAddonUpdates() end
 end
 
-local function build()
-    card = CreateFrame("Frame", "GuideUpdateCard", UIParent)
-    card:SetWidth(330); card:SetHeight(112)
-    card:SetPoint("TOP", UIParent, "TOP", 0, -150)
-    card:SetFrameStrata("HIGH"); card:EnableMouse(true); card:SetClampedToScreen(true)
-    G.box(card, "bubble", 9, 0.375)(G.colors.gold)
-    local inner = CreateFrame("Frame", nil, card)
-    inner:SetPoint("TOPLEFT", 2, -2); inner:SetPoint("BOTTOMRIGHT", -2, 2)
-    G.box(inner, "bubble", 9, 0.375)(G.colors.bar)
-    card.title = G.text(inner, 16, G.colors.pale)
-    card.title:SetPoint("TOP", 0, -14)
-    card.line = G.text(inner, 13, G.colors.text, STANDARD_TEXT_FONT)
-    card.line:SetPoint("TOP", card.title, "BOTTOM", 0, -7)
-    card.line:SetText("The screen goes dark for a moment.")
-    card.now = G.textButton(inner, "Reload now", 130, 28, function()
-        G.db().reloadedFor = card.version
-        ReloadUI()
-    end)
-    card.now:SetPoint("BOTTOMRIGHT", inner, "BOTTOM", -5, 13)
-    card.later = G.textButton(inner, "Later", 90, 28, function() later = true; card:Hide() end)
-    card.later:SetPoint("BOTTOMLEFT", inner, "BOTTOM", 25, 13)
-end
-
-function U.refresh()
+-- Once a version, and after the fight rather than in it.
+function U.tell()
     local version = ready()
-    if version and not later and not InCombatLockdown() then
-        if not card then build() end
-        card.version = version
-        card.title:SetText("Guide " .. version .. " is ready")
-        card:Show()
-    elseif card then
-        card:Hide()
-    end
+    if not version or version == told or InCombatLockdown() then return end
+    told = version
+    G.say("|cffff8040version " .. version .. " is ready.|r Type /reload to update.")
+    G.refresh()
 end
 
-local events = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do events:RegisterEvent(e) end
-if client() then events:RegisterEvent("RUSTCLIENT_ADDON_UPDATE") end
-events:SetScript("OnEvent", function(_, event, name)
-    if event == "RUSTCLIENT_ADDON_UPDATE" and name ~= "Guide" then return end
-    if event == "PLAYER_REGEN_DISABLED" then        -- the lockdown starts just after this event
-        if card then card:Hide() end
-        return
-    end
-    local tried = G.db().reloadedFor
-    if tried and not G.older(G.VERSION, tried) then G.db().reloadedFor = nil end   -- it arrived
-    U.refresh()
-end)
+if client() then
+    local events = CreateFrame("Frame")
+    events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    events:RegisterEvent("RUSTCLIENT_ADDON_UPDATE")
+    events:SetScript("OnEvent", function(_, event, name)
+        if event ~= "RUSTCLIENT_ADDON_UPDATE" or name == "Guide" then U.tell() end
+    end)
+end
